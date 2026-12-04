@@ -3,7 +3,7 @@ import { fileBuy, fileClose, samePerson, type Fill, type Person, type Position }
 import { REPLIES, retrySkippedAmount, type Command } from './commands.ts'
 import { planBuy, planSell, planSpend, quoteSell, type Launch } from './launch.ts'
 import type { Venue } from './market.ts'
-import { isLaunchDelisted, isMarketRestricted, isUserRestricted } from './moderation.ts'
+import { isLaunchDelisted, isLaunchPending, isMarketRestricted, isUserRestricted } from './moderation.ts'
 import { isCompliant } from './compliance.ts'
 import { coverClose, creditOnce, deskKey, takePadding } from './padding.ts'
 
@@ -241,7 +241,7 @@ function buy(doc: TradeDoc, input: TagInput, listing: NonNullable<TagInput['list
   }
   if (listing.venue === 'launch') {
     const launch = doc.launches[listing.symbol]
-    if (!launch || isLaunchDelisted(doc.meta, listing.symbol)) return reply(doc, input, REPLIES.restrictedStock, 0)
+    if (!launch || isLaunchDelisted(doc.meta, listing.symbol) || isLaunchPending(doc.meta, listing.symbol)) return reply(doc, input, REPLIES.restrictedStock, 0)
     const planned = planBuy(launch, cents, input.now)
     if (!planned) return reply(doc, input, REPLIES.unresolved, 0)
     if (!takeVault(doc, input.post.author, input.desk, cents)) return reply(doc, input, REPLIES.poor, 0)

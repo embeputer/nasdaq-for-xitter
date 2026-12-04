@@ -67,6 +67,7 @@ describe('launch logos', () => {
       now: 2,
     })
     expect(opened.ok).toBe(true)
+    await ledger.moderate({ kind: 'approve_launch', target: 'YAMS', active: true })
     const price = (await ledger.launchQuote('YAMS'))?.price
     expect((await ledger.launchQuote('YAMS'))?.logo).toBeUndefined()
 

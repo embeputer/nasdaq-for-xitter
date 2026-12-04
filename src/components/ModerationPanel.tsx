@@ -58,8 +58,8 @@ export function ModerationPanel({ onChanged }: { onChanged: () => void }) {
       {open ? (
         <div className="composer mod-panel">
           <p className="ticket-kicker">Moderator</p>
-          <h2>Delist or restrict</h2>
-          <p className="hint">Existing holders can still close positions and withdraw.</p>
+          <h2>Approve, delist, or restrict</h2>
+          <p className="hint">New xitStocks start pending: hidden and untradeable until approved. Existing holders can still close positions and withdraw.</p>
           {notice ? <p className="notice">{notice}</p> : null}
 
           <section className="mod-group">
@@ -89,7 +89,18 @@ export function ModerationPanel({ onChanged }: { onChanged: () => void }) {
                       <strong>{launch.label}</strong> {launch.name}
                       {launch.creator ? <em> by @{launch.creator}</em> : null}
                       {launch.delisted ? <i className="mod-tag">Delisted</i> : null}
+                      {launch.pending ? <i className="mod-tag">Pending approval</i> : null}
                     </span>
+                    {launch.pending ? (
+                      <button
+                        type="button"
+                        className="close"
+                        disabled={busy}
+                        onClick={() => apply('approve_launch', launch.symbol, true)}
+                      >
+                        Approve
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="close"

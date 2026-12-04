@@ -2,17 +2,20 @@ import { cleanLaunchSymbol } from './launch.ts'
 import { ALLOWED_CRYPTO, spotBase, type Venue } from './market.ts'
 
 export const DELISTED_LAUNCHES_KEY = 'mod:delisted-launches'
+export const PENDING_LAUNCHES_KEY = 'mod:pending-launches'
 export const RESTRICTED_MARKETS_KEY = 'mod:restricted-markets'
 export const RESTRICTED_USERS_KEY = 'mod:restricted-users'
 
 export type ModerationState = {
   delistedLaunches: string[]
+  pendingLaunches: string[]
   restrictedMarkets: string[]
   restrictedUsers: string[]
 }
 
 export type ModerationAction =
   | { kind: 'delist_launch'; target: string; active: boolean }
+  | { kind: 'approve_launch'; target: string; active: boolean }
   | { kind: 'restrict_market'; target: string; active: boolean }
   | { kind: 'restrict_user'; target: string; active: boolean }
 
@@ -88,6 +91,7 @@ function readList(raw: string | undefined, clean: (value: string) => string | nu
 export function readModeration(meta: Record<string, string>): ModerationState {
   return {
     delistedLaunches: readList(meta[DELISTED_LAUNCHES_KEY], cleanLaunchSymbol),
+    pendingLaunches: readList(meta[PENDING_LAUNCHES_KEY], cleanLaunchSymbol),
     restrictedMarkets: readList(meta[RESTRICTED_MARKETS_KEY], cleanModMarket),
     restrictedUsers: readList(meta[RESTRICTED_USERS_KEY], cleanModUser),
   }
@@ -114,6 +118,13 @@ export function applyModeration(meta: Record<string, string>, action: Moderation
     updateList(meta, DELISTED_LAUNCHES_KEY, symbol, action.active, cleanLaunchSymbol)
     return readModeration(meta)
   }
+  if (action.kind === 'approve_launch') {
+    const symbol = cleanLaunchSymbol(action.target)
+    if (!symbol) return null
+    // active=true means approved, so the symbol leaves the pending list
+    updateList(meta, PENDING_LAUNCHES_KEY, symbol, !action.active, cleanLaunchSymbol)
+    return readModeration(meta)
+  }
   if (action.kind === 'restrict_market') {
     const market = cleanModMarket(action.target)
     if (!market) return null
@@ -133,12 +144,20 @@ export function isLaunchDelisted(stateOrMeta: ModerationState | Record<string, s
   return state.delistedLaunches.includes(clean)
 }
 
+/** A launch awaiting moderator approval: hidden from search and not tradeable yet. */
+export function isLaunchPending(stateOrMeta: ModerationState | Record<string, string>, symbol: string): boolean {
+  const clean = cleanLaunchSymbol(symbol)
+  if (!clean) return false
+  const state = isState(stateOrMeta) ? stateOrMeta : readModeration(stateOrMeta)
+  return state.pendingLaunches.includes(clean)
+}
+
 export function isMarketRestricted(stateOrMeta: ModerationState | Record<string, string>, venue: Venue, symbol: string): boolean {
   const state = isState(stateOrMeta) ? stateOrMeta : readModeration(stateOrMeta)
   if (venue === 'launch') {
     const clean = cleanLaunchSymbol(symbol)
     if (!clean) return false
-    return state.delistedLaunches.includes(clean) || state.restrictedMarkets.includes(`launch:${clean}`)
+    return state.delistedLaunches.includes(clean) || state.pendingLaunches.includes(clean) || state.restrictedMarkets.includes(`launch:${clean}`)
   }
   if (venue === 'crypto') {
     const base = spotBase(symbol)

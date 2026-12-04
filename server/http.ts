@@ -524,6 +524,7 @@ async function launchStock(req: IncomingMessage, res: ServerResponse) {
 async function moderationPayload(ledger: Awaited<ReturnType<typeof openLedger>>) {
   const [state, launches] = await Promise.all([ledger.moderation(), ledger.allLaunches()])
   const delisted = new Set(state.delistedLaunches)
+  const pending = new Set(state.pendingLaunches)
   return {
     ...state,
     launches: launches.map((launch) => ({
@@ -532,6 +533,7 @@ async function moderationPayload(ledger: Awaited<ReturnType<typeof openLedger>>)
       name: launch.name,
       creator: launch.creator.screenName,
       delisted: delisted.has(launch.symbol),
+      pending: pending.has(launch.symbol),
     })),
   }
 }
@@ -563,7 +565,7 @@ async function writeModerationState(req: IncomingMessage, res: ServerResponse) {
   const kind = text(body.kind)
   const target = text(body.target)
   const active = body.active === true
-  if (kind !== 'delist_launch' && kind !== 'restrict_market' && kind !== 'restrict_user') {
+  if (kind !== 'delist_launch' && kind !== 'approve_launch' && kind !== 'restrict_market' && kind !== 'restrict_user') {
     send(res, 400, { error: 'bad_action', message: 'Invalid moderation action.' })
     return
   }

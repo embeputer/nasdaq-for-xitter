@@ -160,6 +160,11 @@ describe('tag commands', () => {
     await ledger.creditVault(pay('v', 'nasdaq', 20_000), person)
     const opened = await ledger.openLaunch({ person, symbol: 'YAMS', name: 'The Yams', liquidityCents: 10_000, investCents: 0, now: 1 })
     expect(opened.ok).toBe(true)
+    const pendingBuy = await ledger.applyTag(
+      order('pp', { kind: 'buy', query: 'xitYAMS', cents: 10_000 }, { venue: 'launch', symbol: 'YAMS', name: 'The Yams', label: 'xitYAMS' }, null, null),
+    )
+    expect(pendingBuy).toEqual({ action: 'reply', text: REPLIES.restrictedStock })
+    await ledger.moderate({ kind: 'approve_launch', target: 'YAMS', active: true })
     const bought = await ledger.applyTag(
       order('p', { kind: 'buy', query: 'xitYAMS', cents: 10_000 }, { venue: 'launch', symbol: 'YAMS', name: 'The Yams', label: 'xitYAMS' }, null, null),
     )

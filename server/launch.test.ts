@@ -155,6 +155,12 @@ describe('user stocks', () => {
       ada,
     )
     await ledger.openLaunch({ person: ada, symbol: 'YAMS', name: 'Yams', liquidityCents: 1000, investCents: 0, now: 3 })
+    // pending launches are hidden until a moderator approves them
+    expect(await ledger.launchListings('')).toEqual([
+      { id: 'launch:NOISE', venue: 'launch', symbol: 'NOISE', label: 'xitNOISE', name: 'Noise' },
+    ])
+    expect(await ledger.launchListing('YAMS')).toBeNull()
+    await ledger.moderate({ kind: 'approve_launch', target: 'YAMS', active: true })
     expect(await ledger.launchListings('')).toEqual([
       { id: 'launch:NOISE', venue: 'launch', symbol: 'NOISE', label: 'xitNOISE', name: 'Noise' },
       { id: 'launch:YAMS', venue: 'launch', symbol: 'YAMS', label: 'xitYAMS', name: 'Yams' },

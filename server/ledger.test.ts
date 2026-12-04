@@ -471,6 +471,7 @@ describe('ingest', () => {
     expect(opened.launch.cashCents).toBe(2000)
     expect(opened.launch.supply).toBeCloseTo(5)
     expect(opened.launch.price).toBeCloseTo(4)
+    await ledger.moderate({ kind: 'approve_launch', target: 'YAMS', active: true })
     expect(await ledger.vaultCents('ada')).toBe(3000)
     expect((await ledger.positions())[0]?.qty).toBeCloseTo(5)
     expect((await ledger.positions())[0]?.avgPrice).toBeCloseTo(2)

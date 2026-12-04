@@ -28,8 +28,10 @@ import {
   applyModeration,
   DELISTED_LAUNCHES_KEY,
   isLaunchDelisted,
+  isLaunchPending,
   isUserRestricted,
   readModeration,
+  PENDING_LAUNCHES_KEY,
   RESTRICTED_MARKETS_KEY,
   RESTRICTED_USERS_KEY,
   type ModerationAction,
@@ -344,7 +346,7 @@ function storeFrom(
     },
     async launchListing(symbol) {
       const doc = read()
-      if (isLaunchDelisted(doc.meta, symbol)) return null
+      if (isLaunchDelisted(doc.meta, symbol) || isLaunchPending(doc.meta, symbol)) return null
       const launch = doc.launches[symbol]
       return launch ? toListing(launch) : null
     },
@@ -352,7 +354,7 @@ function storeFrom(
       const doc = read()
       return filterLaunchListings(
         Object.values(doc.launches)
-          .filter((launch) => !isLaunchDelisted(doc.meta, launch.symbol))
+          .filter((launch) => !isLaunchDelisted(doc.meta, launch.symbol) && !isLaunchPending(doc.meta, launch.symbol))
           .map(toListing),
         query,
       )
@@ -437,6 +439,7 @@ function storeFrom(
         const person = { ...input.person, screenName }
         const minted = mintLaunch(person, symbol, name, amounts.liquidityCents, amounts.investCents, input.now)
         const launch = minted.launch
+        applyModeration(doc.meta, { kind: 'approve_launch', target: symbol, active: false })
         const bought =
           minted.qty > 0
             ? fileBuy(doc.positions, {
@@ -488,7 +491,7 @@ function storeFrom(
           result = 'filled'
           return
         }
-        if (isLaunchDelisted(doc.meta, symbol) || isUserRestricted(doc.meta, person.screenName)) {
+        if (isLaunchDelisted(doc.meta, symbol) || isLaunchPending(doc.meta, symbol) || isUserRestricted(doc.meta, person.screenName)) {
           result = 'missing'
           return
         }
@@ -1024,19 +1027,22 @@ async function postgresStore(url: string): Promise<Store> {
     async launchListing(symbol) {
       const [rows, metaRows] = await Promise.all([
         sql<{ body: Launch }[]>`select body from larp_launches where id = ${symbol}`,
-        sql<{ value: string }[]>`select value from larp_meta where key = ${DELISTED_LAUNCHES_KEY}`,
+        sql<{ key: string; value: string }[]>`select key, value from larp_meta where key in (${DELISTED_LAUNCHES_KEY}, ${PENDING_LAUNCHES_KEY})`,
       ])
-      if (isLaunchDelisted({ [DELISTED_LAUNCHES_KEY]: metaRows[0]?.value ?? '' }, symbol)) return null
+      const listingMeta: Record<string, string> = {}
+      for (const row of metaRows) listingMeta[row.key] = row.value
+      if (isLaunchDelisted(listingMeta, symbol) || isLaunchPending(listingMeta, symbol)) return null
       return rows[0] ? toListing(rows[0].body) : null
     },
     async launchListings(query = '') {
       const [rows, metaRows] = await Promise.all([
         sql<{ body: Launch }[]>`select body from larp_launches`,
-        sql<{ value: string }[]>`select value from larp_meta where key = ${DELISTED_LAUNCHES_KEY}`,
+        sql<{ key: string; value: string }[]>`select key, value from larp_meta where key in (${DELISTED_LAUNCHES_KEY}, ${PENDING_LAUNCHES_KEY})`,
       ])
-      const meta = { [DELISTED_LAUNCHES_KEY]: metaRows[0]?.value ?? '' }
+      const meta: Record<string, string> = {}
+      for (const row of metaRows) meta[row.key] = row.value
       return filterLaunchListings(
-        rows.filter((row) => !isLaunchDelisted(meta, row.body.symbol)).map((row) => toListing(row.body)),
+        rows.filter((row) => !isLaunchDelisted(meta, row.body.symbol) && !isLaunchPending(meta, row.body.symbol)).map((row) => toListing(row.body)),
         query,
       )
     },
@@ -1166,6 +1172,7 @@ async function postgresStore(url: string): Promise<Store> {
         for (const row of metaRows) meta[row.key] = row.value
         const before = { ...meta }
         creditLiquidity(meta, spent.spends, amounts.liquidityCents, amounts.investCents)
+        applyModeration(meta, { kind: 'approve_launch', target: symbol, active: false })
         for (const [key, value] of Object.entries(meta)) {
           if (before[key] === value) continue
           await tx`
@@ -1180,11 +1187,11 @@ async function postgresStore(url: string): Promise<Store> {
       return sql.begin(async (tx) => {
         await tx`select pg_advisory_xact_lock(847211)`
         const modRows = await tx<{ key: string; value: string }[]>`
-          select key, value from larp_meta where key in (${DELISTED_LAUNCHES_KEY}, ${RESTRICTED_USERS_KEY})
+          select key, value from larp_meta where key in (${DELISTED_LAUNCHES_KEY}, ${PENDING_LAUNCHES_KEY}, ${RESTRICTED_USERS_KEY})
         `
         const modMeta: Record<string, string> = {}
         for (const row of modRows) modMeta[row.key] = row.value
-        if (isLaunchDelisted(modMeta, symbol) || isUserRestricted(modMeta, person.screenName)) return 'missing' as const
+        if (isLaunchDelisted(modMeta, symbol) || isLaunchPending(modMeta, symbol) || isUserRestricted(modMeta, person.screenName)) return 'missing' as const
         const payments = await tx<{ body: PaymentRow }[]>`select body from larp_payments where id = ${row.id} for update`
         if (payments[0]?.body.status === 'filled') return 'filled' as const
         const found = await tx<{ body: Launch }[]>`select body from larp_launches where id = ${symbol} for update`
@@ -1372,7 +1379,7 @@ async function postgresStore(url: string): Promise<Store> {
     },
     async moderation() {
       const rows = await sql<{ key: string; value: string }[]>`
-        select key, value from larp_meta where key in (${DELISTED_LAUNCHES_KEY}, ${RESTRICTED_MARKETS_KEY}, ${RESTRICTED_USERS_KEY})
+        select key, value from larp_meta where key in (${DELISTED_LAUNCHES_KEY}, ${PENDING_LAUNCHES_KEY}, ${RESTRICTED_MARKETS_KEY}, ${RESTRICTED_USERS_KEY})
       `
       const meta: Record<string, string> = {}
       for (const row of rows) meta[row.key] = row.value

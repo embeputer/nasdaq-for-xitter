@@ -5,6 +5,7 @@ import {
   cleanModMarket,
   cleanModUser,
   isLaunchDelisted,
+  isLaunchPending,
   isMarketRestricted,
   isUserRestricted,
   readModeration,
@@ -60,6 +61,19 @@ describe('applyModeration', () => {
     const removed = applyModeration(meta, { kind: 'delist_launch', target: 'YAMS', active: false })
     expect(removed?.delistedLaunches).toEqual([])
     expect(isLaunchDelisted(meta, 'YAMS')).toBe(false)
+  })
+  it('keeps new launches pending until approved, and approval blocks nothing else', () => {
+    const meta: Record<string, string> = {}
+    const pending = applyModeration(meta, { kind: 'approve_launch', target: 'xitYAMS', active: false })
+    expect(pending?.pendingLaunches).toEqual(['YAMS'])
+    expect(isLaunchPending(meta, 'YAMS')).toBe(true)
+    expect(isMarketRestricted(meta, 'launch', 'YAMS')).toBe(true)
+    expect(isMarketRestricted(meta, 'stock', 'YAMS')).toBe(false)
+    const approved = applyModeration(meta, { kind: 'approve_launch', target: 'YAMS', active: true })
+    expect(approved?.pendingLaunches).toEqual([])
+    expect(isLaunchPending(meta, 'yams')).toBe(false)
+    expect(isMarketRestricted(meta, 'launch', 'YAMS')).toBe(false)
+    expect(applyModeration(meta, { kind: 'approve_launch', target: '!!!', active: true })).toBeNull()
   })
   it('adds and removes restricted markets', () => {
     const meta: Record<string, string> = {}

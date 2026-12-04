@@ -15,16 +15,18 @@ export type ModerationLaunch = {
   name: string
   creator: string
   delisted: boolean
+  pending: boolean
 }
 
 export type ModerationState = {
   delistedLaunches: string[]
+  pendingLaunches: string[]
   restrictedMarkets: string[]
   restrictedUsers: string[]
   launches: ModerationLaunch[]
 }
 
-export type ModerationKind = 'delist_launch' | 'restrict_market' | 'restrict_user'
+export type ModerationKind = 'delist_launch' | 'approve_launch' | 'restrict_market' | 'restrict_user'
 
 export type Book = {
   positions: Position[]
@@ -97,9 +99,10 @@ export async function fetchModeration(): Promise<ModerationState> {
   if (!res.ok) throw new Error(body.message || 'Could not load moderation controls.')
   return {
     delistedLaunches: body.delistedLaunches ?? [],
+    pendingLaunches: body.pendingLaunches ?? [],
     restrictedMarkets: body.restrictedMarkets ?? [],
     restrictedUsers: body.restrictedUsers ?? [],
-    launches: body.launches ?? [],
+    launches: (body.launches ?? []).map((launch) => ({ ...launch, pending: launch.pending === true })),
   }
 }
 
@@ -113,9 +116,10 @@ export async function saveModeration(kind: ModerationKind, target: string, activ
   if (!res.ok) throw new Error(body.message || 'Could not update moderation.')
   return {
     delistedLaunches: body.delistedLaunches ?? [],
+    pendingLaunches: body.pendingLaunches ?? [],
     restrictedMarkets: body.restrictedMarkets ?? [],
     restrictedUsers: body.restrictedUsers ?? [],
-    launches: body.launches ?? [],
+    launches: (body.launches ?? []).map((launch) => ({ ...launch, pending: launch.pending === true })),
   }
 }
 
