@@ -389,19 +389,19 @@ async function closePosition(req: IncomingMessage, res: ServerResponse) {
     position.venue === 'launch'
       ? await ledger.launchQuote(position.symbol)
       : (await getQuotes([`${position.venue}:${position.symbol}`]))[0]
-  if (!quote || !(quote.price > 0)) {
-    send(res, 502, { error: 'no_price', message: "There's no price for this yet, so it can't be closed." })
-    return
-  }
   const sale = position.venue === 'launch' ? await ledger.launchSale(position.symbol, position.qty) : null
-  if (position.venue === 'launch' && !sale) {
+  // A curve sale under 1¢ is a real quote that pays nothing. It is not a missing price.
+  const dust = position.venue === 'launch' && !(sale && sale.cents >= 1)
+  if (!dust && (!quote || !(quote.price > 0))) {
     send(res, 502, { error: 'no_price', message: "There's no price for this yet, so it can't be closed." })
     return
   }
-  const closePrice = sale?.fillPrice ?? quote.price
-  if (!cash) {
-    await ledger.updateBook((positions) => fileClose(positions, id, closePrice))
-    if (position.venue === 'launch') await ledger.settleLaunch(position, payoutCents(position.qty, closePrice) ?? 0)
+  const marked = sale?.fillPrice && sale.fillPrice > 0 ? sale.fillPrice : quote?.price
+  const closePrice = marked && marked > 0 ? marked : position.avgPrice > 0 ? position.avgPrice : 1
+  if (!cash || dust) {
+    const bookPrice = dust && quote?.price && quote.price > 0 ? quote.price : closePrice
+    await ledger.updateBook((positions) => fileClose(positions, id, bookPrice))
+    if (position.venue === 'launch') await ledger.settleLaunch(position, dust ? 0 : (payoutCents(position.qty, closePrice) ?? 0))
     send(res, 200, { ok: true, cash: false })
     return
   }

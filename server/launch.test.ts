@@ -54,6 +54,13 @@ describe('user stocks', () => {
     expect(priceOf(sold)).toBeCloseTo(1)
     expect(sold.cashCents).toBe(10_000)
     expect(sold.reserve).toBeCloseTo(100)
+    const dust = quoteSell(bought!.launch, 1e-9)
+    expect(dust).toBeNull()
+    const abandoned = planSell(bought!.launch, 1e-9, 0, 50)
+    expect(abandoned.supply).toBeCloseTo(bought!.launch.supply - 1e-9)
+    expect(abandoned.cashCents).toBe(bought!.launch.cashCents)
+    expect(abandoned.reserve).toBeCloseTo(bought!.launch.reserve ?? 0)
+    expect(priceOf(abandoned)).toBeCloseTo(priceOf(bought!.launch))
     const legacy = { ...seeded }
     delete legacy.reserve
     const inferred = planBuy(legacy, 10_000, 20)

@@ -187,7 +187,8 @@ export function planSell(launch: Launch, qty: number, cents: number, now: number
   const fair = selling > 0 ? quoteSell(launch, selling) : null
   const requested = Number.isSafeInteger(cents) && cents > 0 ? cents : 0
   const taken = Math.min(launch.cashCents, fair ? Math.min(fair.cents, requested) : 0)
-  const supply = Math.max(0, launch.supply - (taken > 0 || reserve <= 0 ? selling : 0))
+  // A sale that pays nothing still retires the shares. It does not touch the pool.
+  const supply = Math.max(0, launch.supply - (taken > 0 || reserve <= 0 || requested === 0 ? selling : 0))
   const dust = supply < 1e-8
   const moved = reserve > 0 && selling > 0 && taken > 0
   const nextReserve = moved ? reserve + selling : reserve

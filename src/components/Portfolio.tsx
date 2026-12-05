@@ -70,8 +70,12 @@ export function Portfolio({
     if (cash) {
       const proceeds = position.venue === 'launch' ? await saleFor(position.symbol, position.qty) : null
       const dollars = proceeds ?? (price && price > 0 ? position.qty * price : 0)
-      const shown = dollars > 0 ? formatUsd(dollars) : 'the current value'
-      if (!window.confirm(`Send ${shown} to @${position.person.screenName} and close this position?`)) return
+      if (position.venue === 'launch' && !(dollars >= 0.01)) {
+        if (!window.confirm(`Close @${position.person.screenName}'s ${position.label}? It's worth less than 1¢, so nothing is sent.`)) return
+      } else {
+        const shown = dollars > 0 ? formatUsd(dollars) : 'the current value'
+        if (!window.confirm(`Send ${shown} to @${position.person.screenName} and close this position?`)) return
+      }
     } else if (!window.confirm(`Close @${position.person.screenName}'s ${position.label} without sending Equicoins?`)) {
       return
     }
