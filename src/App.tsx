@@ -10,7 +10,9 @@ import { SessionRibbon } from './components/SessionRibbon'
 import { LaunchForm } from './components/LaunchForm'
 import { WithdrawForm } from './components/WithdrawForm'
 import { Portfolio } from './components/Portfolio'
-import type { Candle, Position, Quote } from './types'
+import { Blotter } from './components/Blotter'
+import { TickerTape } from './components/TickerTape'
+import type { Candle, Interval, Position, Quote } from './types'
 
 function liveSession(quotes: Record<string, Quote>, selected: Position | null, now: Date): EquitySession {
   // Yahoo has no overnight state and reports the 23/5 night session as closed, so the clock wins there.
@@ -52,6 +54,18 @@ function pollQuotes(ids: string[], ms: number, setQuotes: (update: (current: Rec
   }
 }
 
+const INTERVAL_KEY = 'nqfx:interval'
+
+function savedInterval(): Interval {
+  try {
+    const value = window.localStorage.getItem(INTERVAL_KEY)
+    if (value === '1m' || value === '5m' || value === '15m' || value === '1h' || value === '1d') return value
+  } catch {
+    // storage can be blocked; the default works
+  }
+  return '1m'
+}
+
 function viewFromLocation(): 'discover' | 'portfolio' {
   if (window.location.hash === '#portfolio') return 'portfolio'
   return 'discover'
@@ -72,6 +86,7 @@ export default function App() {
   const [launchOpen, setLaunchOpen] = useState(false)
   const [withdrawOpen, setWithdrawOpen] = useState(false)
   const [now, setNow] = useState(() => new Date())
+  const [interval, setIntervalChoice] = useState<Interval>(savedInterval)
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 15_000)
@@ -138,7 +153,7 @@ export default function App() {
     selectedId === house.id
       ? house
       : (book.positions.find((position) => position.id === selectedId) ?? book.positions[0] ?? house)
-  const nextCandleKey = selected ? `${selected.venue}:${selected.symbol}` : ''
+  const nextCandleKey = selected ? `${selected.venue}:${selected.symbol}:${interval}` : ''
   if (candleKey !== nextCandleKey) {
     setCandleKey(nextCandleKey)
     setCandles([])
@@ -163,7 +178,7 @@ export default function App() {
     let stop = false
     const id = `${selected.venue}:${selected.symbol}`
     const load = () => {
-      void fetchCandles(id, '1m')
+      void fetchCandles(id, interval)
         .then((rows) => {
           if (stop) return
           setCandles(rows)
@@ -179,7 +194,7 @@ export default function App() {
       stop = true
       window.clearInterval(timer)
     }
-  }, [selected?.id, selected?.symbol, selected?.venue])
+  }, [selected?.id, selected?.symbol, selected?.venue, interval])
 
   const session = useMemo(() => liveSession(quotes, selected, now), [quotes, selected, now])
   const ribbon = shownSession(selected?.venue, session)
@@ -188,6 +203,18 @@ export default function App() {
     (sum, position) => sum + marketValue(position, quotes[`${position.venue}:${position.symbol}`]?.price),
     0,
   )
+  const visibleFills = viewer?.admin
+    ? book.fills
+    : book.fills.filter((fill) => fill.person.screenName.toLowerCase() === viewer?.screenName.toLowerCase())
+
+  function chooseInterval(next: Interval) {
+    setIntervalChoice(next)
+    try {
+      window.localStorage.setItem(INTERVAL_KEY, next)
+    } catch {
+      // storage can be blocked; the choice still holds for this visit
+    }
+  }
 
   async function refresh() {
     setBook(await fetchBook())
@@ -277,33 +304,51 @@ export default function App() {
   }
 
   return (
-    <div className={view === 'discover' ? 'app app-board' : 'app app-sheet'}>
+    <div className={view === 'discover' ? 'app app-board' : 'app app-sheet app-desk'}>
       <div className="chrome">
-      <header className="topbar">
-        <p className="mark">Nasdaq for Xitter</p>
-        <nav>
-          <button type="button" aria-current={view === 'discover' ? 'page' : undefined} onClick={() => setView('discover')}>
-            Discover
-          </button>
-          <button type="button" aria-current={view === 'portfolio' ? 'page' : undefined} onClick={() => setView('portfolio')}>
-            Portfolio
-          </button>
-        </nav>
-        <div className="snap">
-          {viewer ? (
+        <header className="topbar">
+          <p className="mark">
+            <span className="mark-glyph" aria-hidden="true">
+              NQ
+            </span>
+            <span className="mark-text">Nasdaq for Xitter</span>
+          </p>
+          <nav>
+            <button type="button" aria-current={view === 'discover' ? 'page' : undefined} onClick={() => setView('discover')}>
+              Discover
+            </button>
+            <button type="button" aria-current={view === 'portfolio' ? 'page' : undefined} onClick={() => setView('portfolio')}>
+              Portfolio
+            </button>
+          </nav>
+          <SessionRibbon id={ribbon.id} label={ribbon.label} title={ribbon.title} now={now} />
+          <TickerTape
+            positions={[house, ...book.positions]}
+            quotes={quotes}
+            onSelect={(position) => {
+              setSelectedId(position.id)
+              setView('discover')
+            }}
+          />
+          <div className="snap">
+            <p>
+              <span>Book</span>
+              <strong>{formatUsd(bookValue)}</strong>
+            </p>
+            <p>
+              <span>Cash</span>
+              <strong>{formatUsd(book.nqfxCents / 100)}</strong>
+            </p>
             <button type="button" className="launch-open" onClick={() => setWithdrawOpen(true)}>
               Withdraw
             </button>
-          ) : null}
-          {viewer ? (
-            <button type="button" className="launch-open" onClick={() => setLaunchOpen(true)}>
+            <button type="button" className="launch-open launch-primary" onClick={() => setLaunchOpen(true)}>
               Launch a stock
             </button>
-          ) : null}
-          {viewer ? (
             <button
               type="button"
-              className="text-btn"
+              className="text-btn account-btn"
+              title="Log out"
               onClick={() => {
                 void logout().then(() => {
                   setViewer(null)
@@ -314,18 +359,17 @@ export default function App() {
             >
               @{viewer.screenName}
             </button>
-          ) : (
-            <a className="login-mini" href="/api/oauth/start">
-              Log in
-            </a>
-          )}
-          <p>
-            <span>Book</span>
-            <strong>{formatUsd(bookValue)}</strong>
+          </div>
+        </header>
+        {!book.durable ? <p className="hint durable">This deploy has no database, so positions will not stick. Set POSTGRES_URL.</p> : null}
+        {notice ? (
+          <p className="hint durable">
+            <span>{notice}</span>
+            <button type="button" className="notice-x" aria-label="Dismiss" onClick={() => setNotice(null)}>
+              ×
+            </button>
           </p>
-        </div>
-      </header>
-      <SessionRibbon id={ribbon.id} label={ribbon.label} title={ribbon.title} now={now} />
+        ) : null}
       </div>
       {viewer && launchOpen ? (
         <LaunchForm
@@ -340,8 +384,6 @@ export default function App() {
       {viewer && withdrawOpen ? (
         <WithdrawForm nqfxCents={book.nqfxCents} onClose={() => setWithdrawOpen(false)} onWithdraw={withdrawCash} />
       ) : null}
-      {!book.durable ? <p className="hint durable">This deploy has no database, so positions will not stick. Set POSTGRES_URL.</p> : null}
-      {notice ? <p className="hint durable">{notice}</p> : null}
       {view === 'discover' ? (
         <Discover
           house={house}
@@ -353,6 +395,17 @@ export default function App() {
           onSelect={(position: Position) => setSelectedId(position.id)}
           candles={candles}
           chartError={chartError}
+          interval={interval}
+          onInterval={chooseInterval}
+          dock={
+            <Blotter
+              positions={book.positions}
+              fills={visibleFills}
+              quotes={quotes}
+              selectedId={selected?.id ?? null}
+              onSelect={(position: Position) => setSelectedId(position.id)}
+            />
+          }
           onLogoSaved={() => {
             if (!quoteIds.length) return
             void fetchQuotes(quoteIds).then((rows) => {
@@ -368,7 +421,7 @@ export default function App() {
         <Portfolio
           viewer={viewer}
           positions={book.positions}
-          fills={viewer?.admin ? book.fills : book.fills.filter((fill) => fill.person.screenName.toLowerCase() === viewer?.screenName.toLowerCase())}
+          fills={visibleFills}
           quotes={quotes}
           desks={book.desks}
           nqfxCents={book.nqfxCents}

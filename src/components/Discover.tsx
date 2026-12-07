@@ -1,11 +1,14 @@
-import { useState } from 'react'
-import { formatPct, formatPrice, formatUsd, pnlClass } from '../lib/format'
+import { useState, type ReactNode } from 'react'
+import { formatPct, formatPrice, formatQty, formatUsd, pnlClass } from '../lib/format'
 import { marketValue, openPnl } from '../lib/account'
-import type { Candle, Instrument, Position, Quote } from '../types'
+import { VENUE_LABEL } from '../data/universe'
+import type { Candle, Instrument, Interval, Position, Quote } from '../types'
 import type { Viewer } from '../lib/api'
 import { ChartPane } from './ChartPane'
 import { AssetMark } from './AssetMark'
 import { LogoMark } from './LogoMark'
+
+const INTERVALS: Interval[] = ['1m', '5m', '15m', '1h', '1d']
 
 export function positionGroups(positions: Position[]): { screenName: string; positions: Position[] }[] {
   const rows = new Map<string, Position[]>()
@@ -35,6 +38,9 @@ export function Discover({
   candles,
   chartError,
   onLogoSaved,
+  interval = '1m',
+  onInterval,
+  dock = null,
 }: {
   house?: Position | null
   positions: Position[]
@@ -46,6 +52,9 @@ export function Discover({
   candles: Candle[]
   chartError: string | null
   onLogoSaved?: () => void
+  interval?: Interval
+  onInterval?: (interval: Interval) => void
+  dock?: ReactNode
 }) {
   const instrument: Instrument | null = selected
     ? {
@@ -59,14 +68,23 @@ export function Discover({
   const quote = instrument ? (quotes[instrument.id] ?? null) : null
   const [openNames, setOpenNames] = useState<Record<string, boolean>>({})
   const groups = positionGroups(positions)
+  const isHouse = Boolean(house && selected && selected.id === house.id)
+  const allDay = selected ? selected.venue === 'crypto' || selected.venue === 'perpetual' : false
+  const high = candles.length ? Math.max(...candles.map((candle) => candle.high)) : null
+  const low = candles.length ? Math.min(...candles.map((candle) => candle.low)) : null
+  const last = candles.at(-1)
+  const houseQuote = house ? quotes[`${house.venue}:${house.symbol}`] : undefined
   return (
     <div className="terminal">
       <aside className="book">
-        <p className="feed-kicker">Discover</p>
+        <div className="panel-head">
+          <p className="feed-kicker">Watchlist</p>
+          <span className="panel-count">{groups.length} accounts</span>
+        </div>
         {house ? (
           <button
             type="button"
-            className={selected?.id === house.id ? 'name selected' : 'name'}
+            className={selected?.id === house.id ? 'name house selected' : 'name house'}
             onClick={() => onSelect(house)}
           >
             <span>
@@ -74,11 +92,8 @@ export function Discover({
               <em>{house.name}</em>
             </span>
             <span className="name-px">
-              <strong>
-                {quotes[`${house.venue}:${house.symbol}`]
-                  ? formatPrice(quotes[`${house.venue}:${house.symbol}`]!.price, house.venue)
-                  : '—'}
-              </strong>
+              <strong>{houseQuote ? formatPrice(houseQuote.price, house.venue) : '—'}</strong>
+              {houseQuote ? <em className={pnlClass(houseQuote.changePct)}>{formatPct(houseQuote.changePct)}</em> : null}
             </span>
           </button>
         ) : null}
@@ -87,6 +102,10 @@ export function Discover({
             const key = group.screenName.toLowerCase()
             const open = openNames[key] === true
             const mine = viewer ? viewer.screenName.toLowerCase() === key : false
+            const value = group.positions.reduce(
+              (sum, position) => sum + marketValue(position, quotes[`${position.venue}:${position.symbol}`]?.price),
+              0,
+            )
             return (
               <li key={key} className="person-group">
                 <button
@@ -104,7 +123,10 @@ export function Discover({
                       {mine ? <i className="yours">Yours</i> : null}
                     </strong>
                   </span>
-                  <span className="group-count">{group.positions.length}</span>
+                  <span className="group-count">
+                    <span className="group-value">{formatUsd(value)}</span>
+                    {group.positions.length}
+                  </span>
                 </button>
                 {open ? (
                   <ul className="group-positions">
@@ -164,39 +186,96 @@ export function Discover({
                     symbol={selected.symbol}
                     label={selected.label}
                     src={quote?.logo}
-                    editable={Boolean(
-                      viewer && quote?.creator && sameName(viewer.screenName, quote.creator),
-                    )}
+                    editable={Boolean(viewer && quote?.creator && sameName(viewer.screenName, quote.creator))}
                     onSaved={() => onLogoSaved?.()}
                   />
-                ) : null}
+                ) : (
+                  <AssetMark venue={selected.venue} symbol={selected.symbol} label={selected.label} name={selected.name} logo={quote?.logo} />
+                )}
                 <div>
-                <h2>
-                  {shortName(selected.name)} · {selected.label}
-                  {selected.venue === 'crypto' || selected.venue === 'perpetual' ? <span className="all-day">Trades all day</span> : null}
-                </h2>
-                <p className="label-name">
-                  <span>{selected.name}</span>
-                  {selected.venue === 'launch' && quote?.creator && quote.creator.toLowerCase() !== selected.person.screenName.toLowerCase() ? (
-                    <a className="creator" href={`https://xitter.space/${encodeURIComponent(quote.creator)}`}>
-                      @{quote.creator}
-                    </a>
-                  ) : null}
-                </p>
+                  <h2>
+                    {shortName(selected.name)} · {selected.label}
+                    {allDay ? <span className="all-day">Trades all day</span> : null}
+                  </h2>
+                  <p className="label-name">
+                    <span>{selected.name}</span>
+                    {selected.venue === 'launch' &&
+                    quote?.creator &&
+                    quote.creator.toLowerCase() !== selected.person.screenName.toLowerCase() ? (
+                      <a className="creator" href={`https://xitter.space/${encodeURIComponent(quote.creator)}`}>
+                        @{quote.creator}
+                      </a>
+                    ) : null}
+                  </p>
                 </div>
               </div>
               <div className="last">
-                <strong>{quote ? formatPrice(quote.price, selected.venue) : '—'}</strong>
-                {quote ? (
-                  <em className={pnlClass(quote.change)}>
-                    {formatPrice(Math.abs(quote.change), selected.venue)} {formatPct(quote.changePct)}
-                  </em>
-                ) : (
-                  <em>Waiting for a price</em>
-                )}
+                <strong className={quote ? pnlClass(quote.change) : undefined}>
+                  {quote ? formatPrice(quote.price, selected.venue) : '—'}
+                </strong>
+                <em>{quote ? 'Last price' : 'Waiting for a price'}</em>
               </div>
+              <dl className="quote-stats">
+                <div>
+                  <dt>Change</dt>
+                  <dd className={quote ? pnlClass(quote.change) : undefined}>
+                    {quote ? `${formatPrice(Math.abs(quote.change), selected.venue)} ${formatPct(quote.changePct)}` : '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Chart high</dt>
+                  <dd>{high !== null ? formatPrice(high, selected.venue) : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Chart low</dt>
+                  <dd>{low !== null ? formatPrice(low, selected.venue) : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Market</dt>
+                  <dd>{VENUE_LABEL[selected.venue]}</dd>
+                </div>
+                <div>
+                  <dt>Hours</dt>
+                  <dd>{selected.venue === 'stock' ? '23/5' : '24/7'}</dd>
+                </div>
+              </dl>
             </header>
-            {house && selected.id === house.id ? null : (
+            <div className="chart-bar">
+              <div className="intervals" role="group" aria-label="Candle size">
+                {INTERVALS.map((item) => (
+                  <button key={item} type="button" aria-pressed={item === interval} onClick={() => onInterval?.(item)}>
+                    {item}
+                  </button>
+                ))}
+              </div>
+              {last ? (
+                <p className="ohlc">
+                  <span>O</span>
+                  <strong>{formatPrice(last.open, selected.venue)}</strong>
+                  <span>H</span>
+                  <strong>{formatPrice(last.high, selected.venue)}</strong>
+                  <span>L</span>
+                  <strong>{formatPrice(last.low, selected.venue)}</strong>
+                  <span>C</span>
+                  <strong className={pnlClass(last.close - last.open)}>{formatPrice(last.close, selected.venue)}</strong>
+                </p>
+              ) : null}
+            </div>
+            <div className="chart-wrap">
+              <ChartPane candles={candles} quote={quote} seriesId={`${selected.venue}:${selected.symbol}:${interval}`} />
+              {chartError ? <p className="chart-error">{chartError}</p> : null}
+              {candles.length === 0 && !chartError ? <p className="chart-error">Loading the chart…</p> : null}
+            </div>
+          </>
+        ) : (
+          <p className="hint pad">Pick a position to open its chart.</p>
+        )}
+        {dock}
+      </section>
+      <aside className="info">
+        {selected && !isHouse ? (
+          <section className="panel">
+            <h3 className="panel-title">Position</h3>
             <div className="position-card">
               <p>
                 <span>Username</span>
@@ -209,26 +288,80 @@ export function Discover({
                 <strong>{formatUsd(marketValue(selected, quote?.price))}</strong>
               </p>
               <p>
+                <span>Qty</span>
+                <strong>{formatQty(selected.qty)}</strong>
+              </p>
+              <p>
                 <span>Avg</span>
                 <strong>{formatPrice(selected.avgPrice, selected.venue)}</strong>
+              </p>
+              <p>
+                <span>Mark</span>
+                <strong>{quote ? formatPrice(quote.price, selected.venue) : '—'}</strong>
               </p>
               <p>
                 <span>P&L</span>
                 <strong className={pnlClass(openPnl(selected, quote?.price))}>{formatUsd(openPnl(selected, quote?.price), true)}</strong>
               </p>
+              {quote && selected.avgPrice > 0 ? (
+                <p>
+                  <span>Return</span>
+                  <strong className={pnlClass(quote.price - selected.avgPrice)}>
+                    {formatPct(((quote.price - selected.avgPrice) / selected.avgPrice) * 100)}
+                  </strong>
+                </p>
+              ) : null}
+              {selected.openedAt > 1_000_000_000_000 ? (
+                <p>
+                  <span>Opened</span>
+                  <strong>{new Date(selected.openedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</strong>
+                </p>
+              ) : null}
             </div>
-            )}
-            <div className="chart-wrap">
-              <ChartPane candles={candles} quote={quote} seriesId={`${selected.venue}:${selected.symbol}`} />
-              {chartError ? <p className="chart-error">{chartError}</p> : null}
-              {candles.length === 0 && !chartError ? <p className="chart-error">Loading the chart…</p> : null}
-            </div>
-          </>
-        ) : (
-          <p className="hint pad">Pick a position to open its chart.</p>
-        )}
-      </section>
+          </section>
+        ) : null}
+        {selected ? <TradePanel label={selected.label} desk={desks.find(Boolean) ?? null} /> : null}
+      </aside>
     </div>
+  )
+}
+
+function TradePanel({ label, desk }: { label: string; desk: string | null }) {
+  const [copied, setCopied] = useState<string | null>(null)
+  if (!desk) return null
+  const lines = [
+    { id: 'buy', side: 'Buy', text: `@${desk} buy ${label} 10` },
+    { id: 'sell', side: 'Sell', text: `@${desk} sell ${label}` },
+  ]
+  function copy(id: string, text: string) {
+    void navigator.clipboard
+      ?.writeText(text)
+      .then(() => {
+        setCopied(id)
+        window.setTimeout(() => setCopied((current) => (current === id ? null : current)), 1500)
+      })
+      .catch(() => undefined)
+  }
+  return (
+    <section className="panel trade">
+      <h3 className="panel-title">Trade on Xitter</h3>
+      <p className="trade-copy">Post an order to the desk. The last number is the dollar amount.</p>
+      {lines.map((line) => (
+        <div key={line.id} className={`order-line order-${line.id}`}>
+          <span className="order-side">{line.side}</span>
+          <code>{line.text}</code>
+          <button type="button" className="copy-btn" onClick={() => copy(line.id, line.text)}>
+            {copied === line.id ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+      ))}
+      <p className="trade-copy">
+        Or send Equicoins to @{desk} with <code>{label}</code> in the note.
+      </p>
+      <a className="trade-link" href={`https://xitter.space/${encodeURIComponent(desk)}`}>
+        Open @{desk} on Xitter
+      </a>
+    </section>
   )
 }
 

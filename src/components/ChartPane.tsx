@@ -19,29 +19,29 @@ export function ChartPane({ candles, quote, seriesId }: { candles: Candle[]; quo
     const chart = createChart(node, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: '#000000' },
-        textColor: '#71767b',
-        fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+        background: { type: ColorType.Solid, color: '#0b0e13' },
+        textColor: '#7b8594',
+        fontSize: 11,
+        fontFamily: 'ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace',
       },
       grid: {
-        vertLines: { color: '#16181c' },
-        horzLines: { color: '#16181c' },
+        vertLines: { color: '#141922' },
+        horzLines: { color: '#141922' },
       },
-      rightPriceScale: { borderVisible: false },
-      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
+      rightPriceScale: { borderColor: '#1c2330' },
+      timeScale: { borderColor: '#1c2330', timeVisible: true, secondsVisible: false },
       crosshair: {
-        vertLine: { color: '#2f3336', labelBackgroundColor: '#16181c' },
-        horzLine: { color: '#2f3336', labelBackgroundColor: '#16181c' },
+        vertLine: { color: '#3a4456', labelBackgroundColor: '#1c2330' },
+        horzLine: { color: '#3a4456', labelBackgroundColor: '#1c2330' },
       },
     })
     const series = chart.addSeries(CandlestickSeries, {
-      upColor: '#000000',
-      downColor: '#71767b',
-      borderVisible: true,
-      borderUpColor: '#e7e9ea',
-      borderDownColor: '#71767b',
-      wickUpColor: '#e7e9ea',
-      wickDownColor: '#71767b',
+      upColor: '#1fcf8f',
+      downColor: '#f0475c',
+      borderVisible: false,
+      wickUpColor: '#1fcf8f',
+      wickDownColor: '#f0475c',
+      priceLineColor: '#7b8594',
     })
     chartRef.current = chart
     seriesRef.current = series
