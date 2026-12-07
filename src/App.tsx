@@ -1,5 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
-import { acceptDisclaimer, closeFor, fetchBook, fetchCandles, fetchQuotes, fetchSession, logout, withdrawFor, type Book, type Viewer } from './lib/api'
+import {
+  acceptDisclaimer,
+  closeFor,
+  fetchBook,
+  fetchCandles,
+  fetchQuotes,
+  fetchSession,
+  logout,
+  newOrderId,
+  placeOrder,
+  withdrawFor,
+  type Book,
+  type OrderOutcome,
+  type OrderRequest,
+  type Viewer,
+} from './lib/api'
 import { marketValue } from './lib/account'
 import { formatUsd } from './lib/format'
 import { equitySession, sessionFromMarketState, shownSession, type EquitySession } from './lib/session'
@@ -288,6 +303,18 @@ export default function App() {
     )
   }
 
+  async function trade(orderId: string, request: OrderRequest): Promise<OrderOutcome> {
+    const outcome = await placeOrder(orderId, request)
+    if (outcome.ok) {
+      try {
+        await refresh()
+      } catch {
+        // the book poll retries
+      }
+    }
+    return outcome
+  }
+
   async function withdrawCash(amount: number) {
     const result = await withdrawFor(amount)
     setWithdrawOpen(false)
@@ -394,6 +421,8 @@ export default function App() {
           chartError={chartError}
           interval={interval}
           onInterval={chooseInterval}
+          cashCents={book.nqfxCents}
+          onOrder={trade}
           dock={
             <Blotter
               positions={book.positions}
@@ -440,6 +469,11 @@ export default function App() {
             } catch {
               // the book poll retries
             }
+          }}
+          onSellToCash={async (position) => {
+            // A whole-position sale cannot fill twice: a repeat finds the position already closed.
+            const outcome = await trade(newOrderId(), { side: 'sell', positionId: position.id })
+            setNotice(outcome.message)
           }}
           onOpened={() => {
             void refresh()

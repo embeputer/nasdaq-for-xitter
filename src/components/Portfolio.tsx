@@ -21,6 +21,7 @@ export function Portfolio({
   nqfxCents,
   onWithdraw,
   onClose,
+  onSellToCash,
   onOpened,
 }: {
   viewer: Viewer | null
@@ -31,6 +32,8 @@ export function Portfolio({
   nqfxCents: number
   onWithdraw: () => void
   onClose: (position: Position, cash: boolean) => Promise<void>
+  /** Sells a whole position into the holder's vaulted Cash instead of sending Equicoins. */
+  onSellToCash?: (position: Position) => Promise<void>
   onOpened: () => void
 }) {
   const pending = useRef(false)
@@ -89,6 +92,21 @@ export function Portfolio({
     }
   }
 
+  async function sellToCash(position: Position) {
+    if (pending.current || !onSellToCash) return
+    const price = quotes[`${position.venue}:${position.symbol}`]?.price
+    const shown = price && price > 0 ? `about ${formatUsd(position.qty * price)}` : 'the current value'
+    if (!window.confirm(`Sell your ${position.label} for ${shown}? The money goes to your Cash, not to Xitter.`)) return
+    pending.current = true
+    setBusy(true)
+    try {
+      await onSellToCash(position)
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+
   function renderHolding(position: Position) {
     const price = quotes[`${position.venue}:${position.symbol}`]?.price
     const gain = openPnl(position, price)
@@ -123,11 +141,28 @@ export function Portfolio({
             {formatUsd(gain, true)} {formatPct(pct)}
           </em>
           <div className="close-row">
-            <button type="button" className="close" disabled={busy} onClick={() => void close(position, true)}>
+            {onSellToCash && ownedBy(position, account.screenName) ? (
+              <button
+                type="button"
+                className="close sell-cash"
+                disabled={busy}
+                title="Sell into your Cash. Nothing is sent to Xitter."
+                onClick={() => void sellToCash(position)}
+              >
+                Sell to Cash
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="close close-send"
+              disabled={busy}
+              title="Close and send Equicoins to Xitter."
+              onClick={() => void close(position, true)}
+            >
               Close
             </button>
             {account.admin ? (
-              <button type="button" className="close" disabled={busy} onClick={() => void close(position, false)}>
+              <button type="button" className="close close-quiet" disabled={busy} onClick={() => void close(position, false)}>
                 Without cash
               </button>
             ) : null}

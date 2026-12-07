@@ -6,6 +6,7 @@ import type { Venue } from './market.ts'
 import { isLaunchDelisted, isLaunchPending, isMarketRestricted, isUserRestricted } from './moderation.ts'
 import { isCompliant } from './compliance.ts'
 import { coverClose, creditOnce, deskKey, takePadding } from './padding.ts'
+import { payoutMarker } from './payout.ts'
 
 export type Mention = {
   id: string
@@ -466,4 +467,208 @@ function cleanPerson(person: Person): Person {
 
 function scoreKey(person: Person): string {
   return person.id || person.screenName.trim().replace(/^@/, '').toLowerCase()
+}
+
+/* ---------- Orders placed in the app with vaulted Cash ---------- */
+
+export type AppOrder = {
+  /** Client-made id. The same id never fills twice. */
+  id: string
+  person: Person
+  now: number
+} & (
+  | {
+      side: 'buy'
+      listing: { venue: Venue; symbol: string; name: string; label: string }
+      cents: number
+      /** Live quote for stocks and crypto. xitStocks price on their curve. */
+      price: number | null
+    }
+  | {
+      side: 'sell'
+      positionId: string
+      price: number | null
+      /** Every desk the app knows, so the sale can be covered by any of them. */
+      desks: string[]
+    }
+)
+
+export type AppOrderResult =
+  | { ok: true; side: 'buy' | 'sell'; cents: number; message: string; repeated: boolean }
+  | { ok: false; status: number; error: string; message: string }
+
+export function orderKey(screenName: string, id: string): string {
+  return `app:${screenName.trim().replace(/^@/, '').toLowerCase()}:${id}`
+}
+
+export function decideOrder(doc: TradeDoc, order: AppOrder): AppOrderResult {
+  const key = orderKey(order.person.screenName, order.id)
+  const done = doc.mentions[key]
+  if (done) {
+    return { ok: true, side: done.desk === 'app-sell' ? 'sell' : 'buy', cents: done.cents, message: done.reply, repeated: true }
+  }
+  if (!isCompliant(doc.meta, order.person.screenName)) return refuse(403, 'disclaimer', REPLIES.disclaimer)
+  const result = order.side === 'buy' ? appBuy(doc, order) : appSell(doc, order)
+  if (result.ok) {
+    // Stored as a finished mention: the reply sender only replays 'reply' and 'sending' rows.
+    doc.mentions[key] = {
+      id: key,
+      desk: order.side === 'buy' ? 'app-buy' : 'app-sell',
+      status: 'done',
+      reply: result.message,
+      cents: result.cents,
+      person: cleanPerson(order.person),
+      updatedAt: order.now,
+    }
+  }
+  return result
+}
+
+function refuse(status: number, error: string, message: string): AppOrderResult {
+  return { ok: false, status, error, message }
+}
+
+function appBuy(doc: TradeDoc, order: Extract<AppOrder, { side: 'buy' }>): AppOrderResult {
+  const { listing, cents } = order
+  if (isUserRestricted(doc.meta, order.person.screenName)) return refuse(403, 'restricted_user', REPLIES.restrictedUser)
+  if (listing.venue === 'perpetual') return refuse(400, 'closed', 'Perpetuals are closed.')
+  if (isMarketRestricted(doc.meta, listing.venue, listing.symbol)) {
+    return refuse(400, 'restricted', listing.venue === 'crypto' ? "That coin isn't available." : "That stock isn't available.")
+  }
+  if (!Number.isSafeInteger(cents) || cents < 100) return refuse(400, 'small', 'Buy at least $1.')
+  if (vaultTotal(doc, order.person.screenName) < cents) return refuse(409, 'poor', "You don't have that much Cash.")
+  let price = order.price ?? 0
+  let name = listing.name
+  let label = listing.label
+  let launch: Launch | null = null
+  if (listing.venue === 'launch') {
+    const current = doc.launches[listing.symbol]
+    if (!current || isLaunchDelisted(doc.meta, listing.symbol) || isLaunchPending(doc.meta, listing.symbol)) {
+      return refuse(400, 'restricted', "That stock isn't available.")
+    }
+    const planned = planBuy(current, cents, order.now)
+    if (!planned) return refuse(400, 'no_price', "That stock can't be bought right now.")
+    price = planned.fillPrice
+    name = current.name
+    label = current.label
+    launch = planned.launch
+  }
+  if (!(price > 0)) return refuse(502, 'no_price', "There's no price for this yet.")
+  const spends = spendVault(doc, order.person.screenName, cents)
+  if (!spends) return refuse(409, 'poor', "You don't have that much Cash.")
+  const person = cleanPerson(order.person)
+  const bought = fileBuy(doc.positions, {
+    venue: listing.venue,
+    symbol: listing.symbol,
+    name,
+    label,
+    person,
+    amount: cents / 100,
+    price,
+    now: order.now,
+  })
+  if (launch) doc.launches[listing.symbol] = launch
+  doc.positions = bought.positions
+  keepFill(doc, bought.fill)
+  // One filled payment per desk the Cash came from, so a later close is covered by the same desks.
+  for (const spend of spends) {
+    const id = `${orderKey(person.screenName, order.id)}:${deskKey(spend.desk)}`
+    doc.payments[id] = {
+      id,
+      status: 'filled',
+      amountCents: spend.cents,
+      note: `app buy ${label}`,
+      desk: deskKey(spend.desk),
+      senderId: person.id,
+      senderName: person.name,
+      senderScreen: person.screenName,
+      avatarUrl: person.avatarUrl,
+      detail: `${listing.venue}:${listing.symbol}`,
+      updatedAt: order.now,
+    }
+  }
+  return { ok: true, side: 'buy', cents, message: `Bought ${money(cents)} of ${label}.`, repeated: false }
+}
+
+function appSell(doc: TradeDoc, order: Extract<AppOrder, { side: 'sell' }>): AppOrderResult {
+  const position = doc.positions.find((item) => item.id === order.positionId)
+  if (!position) return refuse(404, 'not_found', 'That position is already closed.')
+  if (!samePerson(position.person.screenName, order.person.screenName)) {
+    return refuse(403, 'forbidden', 'You can only sell your own position.')
+  }
+  if (doc.meta[payoutMarker(position)]) {
+    return refuse(409, 'payout_started', 'A payout for this position is already under way.')
+  }
+  let cents: number
+  let price: number
+  let launch: Launch | null = null
+  if (position.venue === 'launch') {
+    const current = doc.launches[position.symbol]
+    const sale = current ? quoteSell(current, position.qty) : null
+    if (!current || !sale) return refuse(409, 'short', REPLIES.short)
+    cents = sale.cents
+    price = sale.fillPrice
+    launch = planSell(current, position.qty, cents, order.now)
+  } else {
+    if (!(order.price && order.price > 0)) return refuse(502, 'no_price', "There's no price for this yet, so it can't be sold.")
+    price = order.price
+    cents = Math.round(position.qty * price * 100)
+  }
+  if (!Number.isSafeInteger(cents) || cents < 1) {
+    return refuse(409, 'dust', "It's worth less than 1¢. Close it from Portfolio instead.")
+  }
+  const paid = principalPayments(doc, position)
+  const padding = paddingOf(doc)
+  const sendable = new Set<string>([
+    ...order.desks.map((desk) => deskKey(desk)),
+    ...paid.map((row) => deskKey(row.desk)),
+    ...Object.keys(padding),
+  ])
+  sendable.delete('')
+  const plan = coverClose({
+    cents,
+    payments: paid.map((row) => ({ desk: row.desk, amountCents: row.amountCents, updatedAt: row.updatedAt, id: row.id })),
+    padding,
+    balances: null,
+    sendable,
+  })
+  if (plan === 'short' || plan === 'no_account') return refuse(409, 'short', REPLIES.short)
+  if (!takePadding(doc.meta, plan.reserves)) return refuse(409, 'short', REPLIES.short)
+  creditOnce(doc.meta, `pad:${orderKey(order.person.screenName, order.id)}`, plan.credit)
+  // The Cash lands on the desks that covered the sale, keeping each desk's book whole.
+  for (const share of plan.shares) addVault(doc, position.person, share.desk, share.cents)
+  const closed = fileClose(doc.positions, position.id, price, order.now)
+  doc.positions = closed.positions
+  ensureScores(doc)
+  keepFill(doc, closed.fill)
+  addScore(doc, closed.fill)
+  if (launch) doc.launches[position.symbol] = launch
+  return { ok: true, side: 'sell', cents, message: `Sold ${position.label}. ${money(cents)} is in your Cash.`, repeated: false }
+}
+
+function vaultTotal(doc: TradeDoc, screenName: string): number {
+  const name = screenName.trim().replace(/^@/, '').toLowerCase()
+  return Object.values(doc.vaults).reduce(
+    (sum, vault) => (vault.person.screenName.toLowerCase() === name ? sum + sumDesks(vault.desks) : sum),
+    0,
+  )
+}
+
+/** Takes Cash from the person's largest desk piles first. Returns what each desk gave, or null if short. */
+function spendVault(doc: TradeDoc, screenName: string, cents: number): { desk: string; cents: number }[] | null {
+  const name = screenName.trim().replace(/^@/, '').toLowerCase()
+  const records = Object.entries(doc.vaults)
+    .filter(([, vault]) => vault.person.screenName.toLowerCase() === name)
+    .map(([key, vault]) => ({ key, desks: { ...vault.desks } }))
+  const spent = planSpend(records, cents)
+  if (!spent) return null
+  for (const row of spent.next) {
+    const existing = doc.vaults[row.key]
+    if (existing) doc.vaults[row.key] = { ...existing, cents: row.cents, desks: row.desks }
+  }
+  return spent.spends
+}
+
+function money(cents: number): string {
+  return `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }

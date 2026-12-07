@@ -57,6 +57,7 @@ import {
 } from './padding.ts'
 import {
   addScore,
+  decideOrder,
   decideTag,
   deskVault,
   ensureScores,
@@ -64,6 +65,8 @@ import {
   placeCash,
   releaseCash,
   undoWithdraw,
+  type AppOrder,
+  type AppOrderResult,
   type CashHold,
   type Mention,
   type TagInput,
@@ -161,6 +164,7 @@ export type Store = {
   seedMentions(rows: Mention[]): Promise<void>
   openMentions(): Promise<Mention[]>
   applyTag(input: TagInput): Promise<TagResult>
+  placeOrder(order: AppOrder): Promise<AppOrderResult>
   completeMention(id: string): Promise<void>
   ackSend(id: string): Promise<void>
   abortWithdraw(id: string): Promise<string>
@@ -657,6 +661,13 @@ function storeFrom(
       let result: TagResult = { action: 'idle' }
       await edit((doc) => {
         result = decideTag(doc, input)
+      })
+      return result
+    },
+    async placeOrder(order) {
+      let result: AppOrderResult = { ok: false, status: 500, error: 'failed', message: 'The order did not go through.' }
+      await edit((doc) => {
+        result = decideOrder(doc, order)
       })
       return result
     },
@@ -1430,6 +1441,13 @@ async function postgresStore(url: string): Promise<Store> {
       let result: TagResult = { action: 'idle' }
       await editTrade((doc) => {
         result = decideTag(doc, input)
+      })
+      return result
+    },
+    async placeOrder(order) {
+      let result: AppOrderResult = { ok: false, status: 500, error: 'failed', message: 'The order did not go through.' }
+      await editTrade((doc) => {
+        result = decideOrder(doc, order)
       })
       return result
     },

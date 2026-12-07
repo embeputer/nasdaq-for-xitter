@@ -193,3 +193,29 @@ export async function searchPeople(query: string): Promise<{ people: Person[]; m
   if (!res.ok) return { people: [], message: body.message ?? 'Xitter search failed.' }
   return { people: body.people ?? [], message: null }
 }
+
+export type OrderRequest = { side: 'buy'; id: string; amount: number } | { side: 'sell'; positionId: string }
+
+export type OrderOutcome = { ok: true; side: 'buy' | 'sell'; cents: number; message: string } | { ok: false; message: string }
+
+/** Buys with vaulted Cash or sells a whole position back into it. Resending the same orderId never fills twice. */
+export async function placeOrder(orderId: string, order: OrderRequest): Promise<OrderOutcome> {
+  let res: Response
+  try {
+    res = await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orderId, ...order }),
+    })
+  } catch {
+    return { ok: false, message: "The order didn't reach the desk. Try again." }
+  }
+  const body = (await res.json().catch(() => ({}))) as { side?: 'buy' | 'sell'; cents?: number; message?: string }
+  if (!res.ok) return { ok: false, message: body.message || 'The order did not go through.' }
+  return { ok: true, side: body.side ?? order.side, cents: body.cents ?? 0, message: body.message ?? 'Done.' }
+}
+
+export function newOrderId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
+  return `o${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`
+}

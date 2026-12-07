@@ -25,6 +25,7 @@ import {
 } from './oauth.ts'
 import { ephemeralHost, readEnv } from './env.ts'
 import { durableStorage, store as openLedger, type SessionUser } from './store.ts'
+import type { AppOrderResult } from './tag.ts'
 import { searchPeople } from './xitter.ts'
 import { LOGO_BAD, LOGO_MAX_BYTES, readLogo } from './logo.ts'
 import { dirname, join } from 'node:path'
@@ -161,6 +162,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
     }
     if (url.pathname === '/api/positions/close' && req.method === 'POST') {
       await closePosition(req, res)
+      return
+    }
+    if (url.pathname === '/api/orders' && req.method === 'POST') {
+      await placeOrder(req, res)
       return
     }
     if (url.pathname === '/api/vault/withdraw' && req.method === 'POST') {
@@ -422,6 +427,109 @@ async function closePosition(req: IncomingMessage, res: ServerResponse) {
     if (position.venue === 'launch') await ledger.settleLaunch(position, result.cents)
     send(res, 200, { ok: true, cash: true, cents: result.cents, screenName: result.screenName })
   })
+}
+
+const ORDER_ID = /^[A-Za-z0-9_-]{8,80}$/
+
+/** Buys with vaulted Cash, or sells a whole position back into it. Never moves Equicoins. */
+async function placeOrder(req: IncomingMessage, res: ServerResponse) {
+  const viewer = await viewerFrom(req)
+  if (!viewer) {
+    send(res, 401, { error: 'unauthorized', message: 'Log in to trade.' })
+    return
+  }
+  // Only the app's own fetch sends JSON with this header; a cross-site form cannot.
+  if (!String(req.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) {
+    send(res, 415, { error: 'json_only', message: 'Orders must be sent as JSON.' })
+    return
+  }
+  const body = await readJson(req)
+  const orderId = text(body.orderId)
+  if (!ORDER_ID.test(orderId)) {
+    send(res, 400, { error: 'bad_order', message: 'That order is missing its id.' })
+    return
+  }
+  const person: Person = { id: viewer.id, screenName: viewer.screenName, name: viewer.name, avatarUrl: viewer.avatarUrl }
+  const ledger = await openLedger()
+  const side = text(body.side)
+  if (side === 'buy') {
+    const id = text(body.id)
+    const parsed = parseId(id)
+    const cents = moneyCents(body.amount)
+    if (!parsed) {
+      send(res, 400, { error: 'bad_order', message: 'Pick something to buy.' })
+      return
+    }
+    if (!Number.isSafeInteger(cents) || cents < 100) {
+      send(res, 400, { error: 'small', message: 'Buy at least $1.' })
+      return
+    }
+    if (parsed.venue === 'perpetual') {
+      send(res, 400, { error: 'closed', message: 'Perpetuals are closed.' })
+      return
+    }
+    if (parsed.venue === 'crypto' && (!ALLOWED_CRYPTO.has(spotBase(parsed.symbol)) || (await isRestrictedCoin(parsed.symbol)))) {
+      send(res, 400, { error: 'restricted', message: "That coin isn't available." })
+      return
+    }
+    let price: number | null = null
+    let name = parsed.symbol
+    if (parsed.venue !== 'launch') {
+      const [quote] = await getQuotes([id])
+      if (!quote || !(quote.price > 0)) {
+        send(res, 502, { error: 'no_price', message: "There's no price for this yet." })
+        return
+      }
+      if (parsed.venue === 'stock' && isCryptoStock(quote.name || '', parsed.symbol)) {
+        send(res, 400, { error: 'restricted', message: "That stock isn't available." })
+        return
+      }
+      price = quote.price
+      name = quote.name || parsed.symbol
+    }
+    await withCloseLock(`cash:${viewer.screenName.toLowerCase()}`, async () => {
+      const result = await ledger.placeOrder({
+        id: orderId,
+        person,
+        now: Date.now(),
+        side: 'buy',
+        listing: { venue: parsed.venue, symbol: parsed.symbol, name, label: labelFor(parsed.venue, parsed.symbol) },
+        cents,
+        price,
+      })
+      sendOrder(res, result)
+    })
+    return
+  }
+  if (side === 'sell') {
+    const positionId = text(body.positionId)
+    const position = (await ledger.positions()).find((item) => item.id === positionId)
+    if (!position) {
+      send(res, 404, { error: 'not_found', message: 'That position is already closed.' })
+      return
+    }
+    let price: number | null = null
+    if (position.venue !== 'launch') {
+      const [quote] = await getQuotes([`${position.venue}:${position.symbol}`])
+      price = quote && quote.price > 0 ? quote.price : null
+    }
+    const desks = (await loadDesks()).map((desk) => desk.screenName)
+    // Shares the Close lock, so a cash payout and a sale to Cash never run on the same position at once.
+    await withCloseLock(position.id, async () => {
+      const result = await ledger.placeOrder({ id: orderId, person, now: Date.now(), side: 'sell', positionId, price, desks })
+      sendOrder(res, result)
+    })
+    return
+  }
+  send(res, 400, { error: 'bad_order', message: 'An order is a buy or a sell.' })
+}
+
+function sendOrder(res: ServerResponse, result: AppOrderResult) {
+  if (!result.ok) {
+    send(res, result.status, { error: result.error, message: result.message })
+    return
+  }
+  send(res, 200, { ok: true, side: result.side, cents: result.cents, message: result.message, repeated: result.repeated })
 }
 
 async function withdrawVault(req: IncomingMessage, res: ServerResponse) {

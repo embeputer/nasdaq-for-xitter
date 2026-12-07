@@ -3,10 +3,11 @@ import { formatPct, formatPrice, formatQty, formatUsd, pnlClass } from '../lib/f
 import { marketValue, openPnl } from '../lib/account'
 import { VENUE_LABEL } from '../data/universe'
 import type { Candle, Instrument, Interval, Position, Quote } from '../types'
-import type { Viewer } from '../lib/api'
+import type { OrderOutcome, OrderRequest, Viewer } from '../lib/api'
 import { ChartPane } from './ChartPane'
 import { AssetMark } from './AssetMark'
 import { LogoMark } from './LogoMark'
+import { OrderPanel } from './OrderPanel'
 
 const INTERVALS: Interval[] = ['1m', '5m', '15m', '1h', '1d']
 
@@ -41,6 +42,8 @@ export function Discover({
   interval = '1m',
   onInterval,
   dock = null,
+  cashCents = 0,
+  onOrder,
 }: {
   house?: Position | null
   positions: Position[]
@@ -55,6 +58,8 @@ export function Discover({
   interval?: Interval
   onInterval?: (interval: Interval) => void
   dock?: ReactNode
+  cashCents?: number
+  onOrder?: (orderId: string, order: OrderRequest) => Promise<OrderOutcome>
 }) {
   const instrument: Instrument | null = selected
     ? {
@@ -273,6 +278,28 @@ export function Discover({
         {dock}
       </section>
       <aside className="info">
+        {selected && viewer && onOrder && selected.venue !== 'perpetual' ? (
+          <OrderPanel
+            key={`${selected.venue}:${selected.symbol}`}
+            instrument={{
+              id: `${selected.venue}:${selected.symbol}`,
+              venue: selected.venue,
+              symbol: selected.symbol,
+              label: selected.label,
+            }}
+            quote={quote}
+            held={
+              positions.find(
+                (position) =>
+                  position.venue === selected.venue &&
+                  position.symbol === selected.symbol &&
+                  sameName(position.person.screenName, viewer.screenName),
+              ) ?? null
+            }
+            cashCents={cashCents}
+            onOrder={onOrder}
+          />
+        ) : null}
         {selected && !isHouse ? (
           <section className="panel">
             <h3 className="panel-title">Position</h3>
@@ -320,13 +347,15 @@ export function Discover({
             </div>
           </section>
         ) : null}
-        {selected ? <TradePanel label={selected.label} desk={desks.find(Boolean) ?? null} /> : null}
+        {selected ? (
+          <TradePanel label={selected.label} desk={desks.find(Boolean) ?? null} secondary={Boolean(viewer && onOrder)} />
+        ) : null}
       </aside>
     </div>
   )
 }
 
-function TradePanel({ label, desk }: { label: string; desk: string | null }) {
+function TradePanel({ label, desk, secondary }: { label: string; desk: string | null; secondary: boolean }) {
   const [copied, setCopied] = useState<string | null>(null)
   if (!desk) return null
   const lines = [
@@ -344,7 +373,7 @@ function TradePanel({ label, desk }: { label: string; desk: string | null }) {
   }
   return (
     <section className="panel trade">
-      <h3 className="panel-title">Trade on Xitter</h3>
+      <h3 className="panel-title">{secondary ? 'Or post on Xitter' : 'Trade on Xitter'}</h3>
       <p className="trade-copy">Post an order to the desk. The last number is the dollar amount.</p>
       {lines.map((line) => (
         <div key={line.id} className={`order-line order-${line.id}`}>
@@ -358,7 +387,7 @@ function TradePanel({ label, desk }: { label: string; desk: string | null }) {
       <p className="trade-copy">
         Or send Equicoins to @{desk} with <code>{label}</code> in the note.
       </p>
-      <a className="trade-link" href={`https://xitter.space/${encodeURIComponent(desk)}`}>
+      <a className={secondary ? 'trade-link quiet' : 'trade-link'} href={`https://xitter.space/${encodeURIComponent(desk)}`}>
         Open @{desk} on Xitter
       </a>
     </section>
