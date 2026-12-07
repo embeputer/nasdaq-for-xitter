@@ -17,6 +17,8 @@ export type Position = {
   qty: number
   avgPrice: number
   openedAt: number
+  /** Absent on longs. A short is cash-secured: no leverage, and it can lose at most what was put in. */
+  side?: 'short'
 }
 
 export type Fill = {
@@ -27,7 +29,8 @@ export type Fill = {
   name: string
   label: string
   person: Person
-  side: 'buy' | 'sell'
+  /** buy and sell move a long; short and cover move a short. */
+  side: 'buy' | 'sell' | 'short' | 'cover'
   qty: number
   price: number
   notional: number
@@ -45,15 +48,42 @@ export type Order = {
   now?: number
 }
 
-export function positionId(venue: Venue, symbol: string, screenName: string): string {
-  return `pos:${venue}:${symbol}:${screenName.toLowerCase()}`
+export function positionId(venue: Venue, symbol: string, screenName: string, short = false): string {
+  return `pos:${venue}:${symbol}:${screenName.toLowerCase()}${short ? ':short' : ''}`
+}
+
+export function isShort(position: { side?: string }): boolean {
+  return position.side === 'short'
+}
+
+/** The payment detail that ties paid-in money to a position. Shorts keep their own, so a long and a short never share principal. */
+export function detailFor(venue: Venue, symbol: string, short = false): string {
+  return `${venue}:${symbol}${short ? ':short' : ''}`
+}
+
+export function positionDetail(position: Pick<Position, 'venue' | 'symbol' | 'side'>): string {
+  return detailFor(position.venue, position.symbol, isShort(position))
+}
+
+/**
+ * What a slice of a position is worth at a price, in dollars.
+ * A long is qty × price. A short holds its collateral (qty × entry) plus qty × (entry − price), never below zero.
+ */
+export function sliceValue(position: Pick<Position, 'avgPrice' | 'side'>, qty: number, price: number): number {
+  if (!(qty > 0) || !(price > 0)) return 0
+  if (!isShort(position)) return qty * price
+  return Math.max(0, qty * (2 * position.avgPrice - price))
+}
+
+export function slicePnl(position: Pick<Position, 'avgPrice' | 'side'>, qty: number, price: number): number {
+  return sliceValue(position, qty, price) - qty * position.avgPrice
 }
 
 export function samePerson(a: string, b: string): boolean {
   return a.trim().replace(/^@/, '').toLowerCase() === b.trim().replace(/^@/, '').toLowerCase()
 }
 
-export function fileBuy(positions: Position[], order: Order): { positions: Position[]; fill: Fill } {
+export function fileBuy(positions: Position[], order: Order & { short?: boolean }): { positions: Position[]; fill: Fill } {
   const amount = cents(order.amount)
   if (!(amount > 0)) throw new Error('Amount has to be more than zero.')
   if (!(order.price > 0)) throw new Error('No price yet.')
@@ -62,7 +92,8 @@ export function fileBuy(positions: Position[], order: Order): { positions: Posit
   const person = { ...order.person, screenName }
   const qty = amount / order.price
   const now = order.now ?? Date.now()
-  const id = positionId(order.venue, order.symbol, screenName)
+  const short = order.short === true
+  const id = positionId(order.venue, order.symbol, screenName, short)
   const existing = positions.find((position) => position.id === id)
   const next = existing
     ? positions.map((position) => {
@@ -89,6 +120,7 @@ export function fileBuy(positions: Position[], order: Order): { positions: Posit
           qty,
           avgPrice: order.price,
           openedAt: now,
+          ...(short ? { side: 'short' as const } : {}),
         },
       ]
   const fill: Fill = {
@@ -99,7 +131,7 @@ export function fileBuy(positions: Position[], order: Order): { positions: Posit
     name: order.name,
     label: order.label,
     person,
-    side: 'buy',
+    side: short ? 'short' : 'buy',
     qty,
     price: order.price,
     notional: amount,
@@ -108,16 +140,22 @@ export function fileBuy(positions: Position[], order: Order): { positions: Posit
   return { positions: next, fill }
 }
 
+/** Closes a position, or only `qty` of it. What is left keeps its entry price and open time. */
 export function fileClose(
   positions: Position[],
   positionIdToClose: string,
   price: number,
   now = Date.now(),
+  qty?: number,
 ): { positions: Position[]; fill: Fill } {
   const position = positions.find((item) => item.id === positionIdToClose)
   if (!position) throw new Error('That position is already closed.')
   if (!(price > 0)) throw new Error('No price yet.')
-  const notional = cents(position.qty * price)
+  const whole = qty === undefined || !(qty < position.qty)
+  if (!whole && !(qty > 0)) throw new Error('Sell more than zero.')
+  const sold = whole ? position.qty : qty
+  const short = isShort(position)
+  const notional = cents(sliceValue(position, sold, price))
   const fill: Fill = {
     id: crypto.randomUUID(),
     time: now,
@@ -126,13 +164,17 @@ export function fileClose(
     name: position.name,
     label: position.label,
     person: position.person,
-    side: 'sell',
-    qty: position.qty,
+    side: short ? 'cover' : 'sell',
+    qty: sold,
     price,
     notional,
-    realized: position.qty * (price - position.avgPrice),
+    realized: slicePnl(position, sold, price),
   }
-  return { positions: positions.filter((item) => item.id !== position.id), fill }
+  if (whole) return { positions: positions.filter((item) => item.id !== position.id), fill }
+  return {
+    positions: positions.map((item) => (item.id === position.id ? { ...item, qty: item.qty - sold } : item)),
+    fill,
+  }
 }
 
 function cents(value: number): number {

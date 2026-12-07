@@ -49,6 +49,8 @@ export type Position = {
   qty: number
   avgPrice: number
   openedAt: number
+  /** Absent on longs. Shorts are cash-secured: no leverage, and the most they can lose is what was put in. */
+  side?: 'short'
 }
 
 export type Fill = {
@@ -59,7 +61,7 @@ export type Fill = {
   name: string
   label: string
   person: Person
-  side: 'buy' | 'sell'
+  side: 'buy' | 'sell' | 'short' | 'cover'
   qty: number
   price: number
   notional: number

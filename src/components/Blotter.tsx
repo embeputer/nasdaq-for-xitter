@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { VENUE_LABEL } from '../data/universe'
-import { marketValue, openPnl } from '../lib/account'
+import { isShort, marketValue, openPnl, openReturn } from '../lib/account'
 import { formatPct, formatPrice, formatQty, formatUsd, pnlClass } from '../lib/format'
 import type { Fill, Position, Quote } from '../types'
 
 type Tab = 'positions' | 'fills'
+
+export const SIDE_LABEL: Record<Fill['side'], string> = { buy: 'Buy', sell: 'Sell', short: 'Short', cover: 'Cover' }
 
 export function fillWhen(time: number, now = Date.now()): string {
   const date = new Date(time)
@@ -58,7 +60,7 @@ export function Blotter({
                 {rows.map((position) => {
                   const price = priceOf(position)
                   const gain = openPnl(position, price)
-                  const pct = price && position.avgPrice > 0 ? ((price - position.avgPrice) / position.avgPrice) * 100 : 0
+                  const pct = price ? openReturn(position, price) : 0
                   return (
                     <tr
                       key={position.id}
@@ -71,6 +73,7 @@ export function Blotter({
                           {position.label}
                         </button>
                         <span className="venue-chip">{VENUE_LABEL[position.venue]}</span>
+                        {isShort(position) ? <i className="short-tag">Short</i> : null}
                       </td>
                       <td className="muted">@{position.person.screenName}</td>
                       <td className="num">{formatUsd(marketValue(position, price))}</td>
@@ -105,7 +108,7 @@ export function Blotter({
               {fills.slice(0, 100).map((fill) => (
                 <tr key={fill.id}>
                   <td className="muted">{fillWhen(fill.time)}</td>
-                  <td className={fill.side === 'buy' ? 'up' : 'down'}>{fill.side === 'buy' ? 'Buy' : 'Close'}</td>
+                  <td className={fill.side === 'buy' || fill.side === 'cover' ? 'up' : 'down'}>{SIDE_LABEL[fill.side]}</td>
                   <td>{fill.label}</td>
                   <td className="muted">@{fill.person.screenName}</td>
                   <td className="num muted">{formatQty(fill.qty)}</td>

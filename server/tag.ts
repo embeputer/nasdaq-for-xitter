@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { fileBuy, fileClose, samePerson, type Fill, type Person, type Position } from './book.ts'
+import { fileBuy, fileClose, isShort, positionDetail, samePerson, sliceValue, type Fill, type Person, type Position } from './book.ts'
 import { REPLIES, retrySkippedAmount, type Command } from './commands.ts'
 import { planBuy, planSell, planSpend, quoteSell, type Launch } from './launch.ts'
 import type { Venue } from './market.ts'
@@ -225,7 +225,7 @@ export function ensureScores(doc: TradeDoc): void {
 }
 
 export function addScore(doc: TradeDoc, fill: Fill): void {
-  if (fill.side !== 'sell') return
+  if (fill.side !== 'sell' && fill.side !== 'cover') return
   const cents = Math.round(fill.realized * 100)
   if (!Number.isSafeInteger(cents) || cents === 0) return
   const key = scoreKey(fill.person)
@@ -282,7 +282,11 @@ function buy(doc: TradeDoc, input: TagInput, listing: NonNullable<TagInput['list
 
 function sell(doc: TradeDoc, input: TagInput, listing: NonNullable<TagInput['listing']>): TagResult {
   const position = doc.positions.find(
-    (item) => item.venue === listing.venue && item.symbol === listing.symbol && samePerson(item.person.screenName, input.post.author.screenName),
+    (item) =>
+      item.venue === listing.venue &&
+      item.symbol === listing.symbol &&
+      !isShort(item) &&
+      samePerson(item.person.screenName, input.post.author.screenName),
   )
   if (position?.venue === 'launch') return sellLaunch(doc, input, position)
   if (!(input.price && input.price > 0)) return { action: 'wait' }
@@ -392,7 +396,7 @@ function keepFill(doc: TradeDoc, fill: Fill) {
 }
 
 function principalPayments(doc: TradeDoc, position: Position): Pay[] {
-  const detail = `${position.venue}:${position.symbol}`
+  const detail = positionDetail(position)
   return Object.values(doc.payments).filter(
     (row) => row.status === 'filled' && row.detail === detail && samePerson(row.senderScreen, position.person.screenName),
   )
@@ -483,6 +487,8 @@ export type AppOrder = {
       cents: number
       /** Live quote for stocks and crypto. xitStocks price on their curve. */
       price: number | null
+      /** Opens or adds to a cash-secured short instead of a long. */
+      short?: boolean
     }
   | {
       side: 'sell'
@@ -490,12 +496,19 @@ export type AppOrder = {
       price: number | null
       /** Every desk the app knows, so the sale can be covered by any of them. */
       desks: string[]
+      /** Share of the position to sell, above 0 and up to 1. Missing means all of it. */
+      fraction?: number
     }
 )
 
+export type OrderFill = { side: Fill['side']; label: string; qty: number; price: number; notional: number; realized: number }
+
 export type AppOrderResult =
-  | { ok: true; side: 'buy' | 'sell'; cents: number; message: string; repeated: boolean }
+  | { ok: true; side: 'buy' | 'sell'; cents: number; message: string; repeated: boolean; fill?: OrderFill }
   | { ok: false; status: number; error: string; message: string }
+
+/** A sale this close to the whole position closes all of it, so no dust is left behind. */
+const WHOLE = 0.999
 
 export function orderKey(screenName: string, id: string): string {
   return `app:${screenName.trim().replace(/^@/, '').toLowerCase()}:${id}`
@@ -528,14 +541,20 @@ function refuse(status: number, error: string, message: string): AppOrderResult 
   return { ok: false, status, error, message }
 }
 
+function fillOf(fill: Fill): OrderFill {
+  return { side: fill.side, label: fill.label, qty: fill.qty, price: fill.price, notional: fill.notional, realized: fill.realized }
+}
+
 function appBuy(doc: TradeDoc, order: Extract<AppOrder, { side: 'buy' }>): AppOrderResult {
   const { listing, cents } = order
+  const short = order.short === true
   if (isUserRestricted(doc.meta, order.person.screenName)) return refuse(403, 'restricted_user', REPLIES.restrictedUser)
   if (listing.venue === 'perpetual') return refuse(400, 'closed', 'Perpetuals are closed.')
+  if (short && listing.venue === 'launch') return refuse(400, 'no_short', "xitStocks can't be shorted.")
   if (isMarketRestricted(doc.meta, listing.venue, listing.symbol)) {
     return refuse(400, 'restricted', listing.venue === 'crypto' ? "That coin isn't available." : "That stock isn't available.")
   }
-  if (!Number.isSafeInteger(cents) || cents < 100) return refuse(400, 'small', 'Buy at least $1.')
+  if (!Number.isSafeInteger(cents) || cents < 100) return refuse(400, 'small', short ? 'Short at least $1.' : 'Buy at least $1.')
   if (vaultTotal(doc, order.person.screenName) < cents) return refuse(409, 'poor', "You don't have that much Cash.")
   let price = order.price ?? 0
   let name = listing.name
@@ -566,28 +585,31 @@ function appBuy(doc: TradeDoc, order: Extract<AppOrder, { side: 'buy' }>): AppOr
     amount: cents / 100,
     price,
     now: order.now,
+    short,
   })
   if (launch) doc.launches[listing.symbol] = launch
   doc.positions = bought.positions
   keepFill(doc, bought.fill)
   // One filled payment per desk the Cash came from, so a later close is covered by the same desks.
+  const detail = positionDetail({ venue: listing.venue, symbol: listing.symbol, side: short ? 'short' : undefined })
   for (const spend of spends) {
     const id = `${orderKey(person.screenName, order.id)}:${deskKey(spend.desk)}`
     doc.payments[id] = {
       id,
       status: 'filled',
       amountCents: spend.cents,
-      note: `app buy ${label}`,
+      note: `app ${short ? 'short' : 'buy'} ${label}`,
       desk: deskKey(spend.desk),
       senderId: person.id,
       senderName: person.name,
       senderScreen: person.screenName,
       avatarUrl: person.avatarUrl,
-      detail: `${listing.venue}:${listing.symbol}`,
+      detail,
       updatedAt: order.now,
     }
   }
-  return { ok: true, side: 'buy', cents, message: `Bought ${money(cents)} of ${label}.`, repeated: false }
+  const message = short ? `Shorted ${money(cents)} of ${label}.` : `Bought ${money(cents)} of ${label}.`
+  return { ok: true, side: 'buy', cents, message, repeated: false, fill: fillOf(bought.fill) }
 }
 
 function appSell(doc: TradeDoc, order: Extract<AppOrder, { side: 'sell' }>): AppOrderResult {
@@ -599,35 +621,46 @@ function appSell(doc: TradeDoc, order: Extract<AppOrder, { side: 'sell' }>): App
   if (doc.meta[payoutMarker(position)]) {
     return refuse(409, 'payout_started', 'A payout for this position is already under way.')
   }
+  const fraction = order.fraction ?? 1
+  if (!Number.isFinite(fraction) || fraction <= 0 || fraction > 1) return refuse(400, 'bad_fraction', 'Pick how much to sell.')
+  const whole = fraction >= WHOLE
+  const qty = whole ? position.qty : position.qty * fraction
+  const short = isShort(position)
   let cents: number
   let price: number
   let launch: Launch | null = null
   if (position.venue === 'launch') {
     const current = doc.launches[position.symbol]
-    const sale = current ? quoteSell(current, position.qty) : null
+    const sale = current ? quoteSell(current, qty) : null
     if (!current || !sale) return refuse(409, 'short', REPLIES.short)
     cents = sale.cents
     price = sale.fillPrice
-    launch = planSell(current, position.qty, cents, order.now)
+    launch = planSell(current, qty, cents, order.now)
   } else {
     if (!(order.price && order.price > 0)) return refuse(502, 'no_price', "There's no price for this yet, so it can't be sold.")
     price = order.price
-    cents = Math.round(position.qty * price * 100)
+    cents = Math.round(sliceValue(position, qty, price) * 100)
   }
   if (!Number.isSafeInteger(cents) || cents < 1) {
-    return refuse(409, 'dust', "It's worth less than 1¢. Close it from Portfolio instead.")
+    return refuse(409, 'dust', whole ? "It's worth less than 1¢. Close it from Portfolio instead." : 'That slice is worth less than 1¢.')
   }
-  const paid = principalPayments(doc, position)
+  // The principal behind the slice being sold, per payment. A partial sale uses its share and leaves the rest.
+  const paid = principalPayments(doc, position).map((row) => ({
+    row,
+    part: whole ? row.amountCents : Math.floor(row.amountCents * fraction),
+  }))
   const padding = paddingOf(doc)
   const sendable = new Set<string>([
     ...order.desks.map((desk) => deskKey(desk)),
-    ...paid.map((row) => deskKey(row.desk)),
+    ...paid.map(({ row }) => deskKey(row.desk)),
     ...Object.keys(padding),
   ])
   sendable.delete('')
   const plan = coverClose({
     cents,
-    payments: paid.map((row) => ({ desk: row.desk, amountCents: row.amountCents, updatedAt: row.updatedAt, id: row.id })),
+    payments: paid
+      .filter(({ part }) => part > 0)
+      .map(({ row, part }) => ({ desk: row.desk, amountCents: part, updatedAt: row.updatedAt, id: row.id })),
     padding,
     balances: null,
     sendable,
@@ -637,13 +670,28 @@ function appSell(doc: TradeDoc, order: Extract<AppOrder, { side: 'sell' }>): App
   creditOnce(doc.meta, `pad:${orderKey(order.person.screenName, order.id)}`, plan.credit)
   // The Cash lands on the desks that covered the sale, keeping each desk's book whole.
   for (const share of plan.shares) addVault(doc, position.person, share.desk, share.cents)
-  const closed = fileClose(doc.positions, position.id, price, order.now)
+  if (!whole) {
+    // What stays open keeps only the principal not yet sold, so reserves and later closes stay exact.
+    for (const { row, part } of paid) {
+      if (part > 0) doc.payments[row.id] = { ...row, amountCents: row.amountCents - part, updatedAt: order.now }
+    }
+  }
+  const closed = fileClose(doc.positions, position.id, price, order.now, whole ? undefined : qty)
   doc.positions = closed.positions
   ensureScores(doc)
   keepFill(doc, closed.fill)
   addScore(doc, closed.fill)
   if (launch) doc.launches[position.symbol] = launch
-  return { ok: true, side: 'sell', cents, message: `Sold ${position.label}. ${money(cents)} is in your Cash.`, repeated: false }
+  const share = whole ? '' : `${Math.round(fraction * 100)}% of `
+  const verb = short ? 'Covered' : 'Sold'
+  return {
+    ok: true,
+    side: 'sell',
+    cents,
+    message: `${verb} ${share}${position.label}${short ? ' short' : ''}. ${money(cents)} is in your Cash.`,
+    repeated: false,
+    fill: fillOf(closed.fill),
+  }
 }
 
 function vaultTotal(doc: TradeDoc, screenName: string): number {

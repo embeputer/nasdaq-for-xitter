@@ -496,6 +496,7 @@ async function placeOrder(req: IncomingMessage, res: ServerResponse) {
         listing: { venue: parsed.venue, symbol: parsed.symbol, name, label: labelFor(parsed.venue, parsed.symbol) },
         cents,
         price,
+        short: body.short === true,
       })
       sendOrder(res, result)
     })
@@ -516,7 +517,8 @@ async function placeOrder(req: IncomingMessage, res: ServerResponse) {
     const desks = (await loadDesks()).map((desk) => desk.screenName)
     // Shares the Close lock, so a cash payout and a sale to Cash never run on the same position at once.
     await withCloseLock(position.id, async () => {
-      const result = await ledger.placeOrder({ id: orderId, person, now: Date.now(), side: 'sell', positionId, price, desks })
+      const fraction = body.fraction === undefined ? undefined : Number(body.fraction)
+      const result = await ledger.placeOrder({ id: orderId, person, now: Date.now(), side: 'sell', positionId, price, desks, fraction })
       sendOrder(res, result)
     })
     return
@@ -529,7 +531,14 @@ function sendOrder(res: ServerResponse, result: AppOrderResult) {
     send(res, result.status, { error: result.error, message: result.message })
     return
   }
-  send(res, 200, { ok: true, side: result.side, cents: result.cents, message: result.message, repeated: result.repeated })
+  send(res, 200, {
+    ok: true,
+    side: result.side,
+    cents: result.cents,
+    message: result.message,
+    repeated: result.repeated,
+    fill: result.fill ?? null,
+  })
 }
 
 async function withdrawVault(req: IncomingMessage, res: ServerResponse) {

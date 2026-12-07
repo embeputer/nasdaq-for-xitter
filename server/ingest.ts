@@ -1,4 +1,4 @@
-import { samePerson, type Person, type Position } from './book.ts'
+import { isShort, samePerson, type Person, type Position } from './book.ts'
 import { parseCommand, retrySkippedAmount, WITHDRAW_NOTE, withdrawKey } from './commands.ts'
 import { getQuotes, isRestrictedCoin, searchMarket, spotBase, type Listing } from './market.ts'
 import { isMarketRestricted, isUserRestricted } from './moderation.ts'
@@ -245,7 +245,7 @@ function heldCrypto(positions: Position[], screenName: string, query: string): P
   const wanted = spotBase(query)
   const name = query.trim().toLowerCase()
   const hits = positions.filter((position) => {
-    if (position.venue !== 'crypto' || !samePerson(position.person.screenName, screenName)) return false
+    if (position.venue !== 'crypto' || isShort(position) || !samePerson(position.person.screenName, screenName)) return false
     return spotBase(position.symbol) === wanted || position.label.toLowerCase() === name || position.name.toLowerCase() === name
   })
   return hits.find((position) => position.symbol.toUpperCase().endsWith('USDT')) ?? hits[0] ?? null
@@ -256,7 +256,7 @@ function heldStock(positions: Position[], screenName: string, query: string): Po
   const name = query.trim().toLowerCase().replace(/^[$#]/, '')
   return (
     positions.find((position) => {
-      if (position.venue !== 'stock' || !samePerson(position.person.screenName, screenName)) return false
+      if (position.venue !== 'stock' || isShort(position) || !samePerson(position.person.screenName, screenName)) return false
       return position.symbol.toUpperCase() === wanted || position.label.toUpperCase() === wanted || position.name.toLowerCase() === name
     }) ?? null
   )
@@ -269,7 +269,7 @@ function heldLaunch(positions: Position[], screenName: string, query: string): P
   const name = trimmed.toLowerCase()
   return (
     positions.find((position) => {
-      if (position.venue !== 'launch' || !samePerson(position.person.screenName, screenName)) return false
+      if (position.venue !== 'launch' || isShort(position) || !samePerson(position.person.screenName, screenName)) return false
       return position.symbol.toUpperCase() === wanted || position.label.toUpperCase() === `XIT${wanted}` || position.name.toLowerCase() === name
     }) ?? null
   )

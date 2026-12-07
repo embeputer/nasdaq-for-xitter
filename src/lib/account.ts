@@ -16,14 +16,29 @@ export function markKey(venue: Venue, symbol: string): string {
   return `${venue}:${symbol}`
 }
 
+export function isShort(position: Pick<Position, 'side'>): boolean {
+  return position.side === 'short'
+}
+
+/**
+ * What a position is worth at a price. A short holds its collateral plus qty × (entry − price),
+ * so it gains as the price falls and is worth nothing once the price has doubled.
+ */
 export function marketValue(position: Position, price: number | undefined): number {
   const mark = price && price > 0 ? price : position.avgPrice
-  return position.qty * mark
+  if (!isShort(position)) return position.qty * mark
+  return Math.max(0, position.qty * (2 * position.avgPrice - mark))
 }
 
 export function openPnl(position: Position, price: number | undefined): number {
   if (!price || price <= 0) return 0
-  return position.qty * (price - position.avgPrice)
+  return marketValue(position, price) - position.qty * position.avgPrice
+}
+
+/** Return on what was put in, in percent. */
+export function openReturn(position: Position, price: number | undefined): number {
+  const basis = position.qty * position.avgPrice
+  return basis > 0 ? (openPnl(position, price) / basis) * 100 : 0
 }
 
 export function portfolioValue(account: Account, prices: Record<string, number>): number {

@@ -554,6 +554,7 @@ function storeFrom(
           venue: position.venue,
           symbol: position.symbol,
           screenName: position.person.screenName,
+          short: position.side === 'short',
         })),
         payments: Object.values(doc.payments).map((row) => ({
           status: row.status,
@@ -1285,6 +1286,7 @@ async function postgresStore(url: string): Promise<Store> {
           venue: row.body.venue,
           symbol: row.body.symbol,
           screenName: row.body.person.screenName,
+          short: row.body.side === 'short',
         })),
         payments: payments.map((row) => ({
           status: row.body.status,

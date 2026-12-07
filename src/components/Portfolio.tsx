@@ -4,9 +4,11 @@ import { AssetMark } from './AssetMark'
 import { AdminComposer } from './AdminComposer'
 import { ModerationPanel } from './ModerationPanel'
 import { formatClock, formatPct, formatPrice, formatQty, formatUsd, pnlClass } from '../lib/format'
-import { marketValue, openPnl } from '../lib/account'
+import { isShort, marketValue, openPnl, openReturn } from '../lib/account'
 import { saleFor, type Viewer } from '../lib/api'
 import type { Fill, Position, Quote } from '../types'
+
+const FILL_VERB: Record<Fill['side'], string> = { buy: 'Bought', sell: 'Closed', short: 'Shorted', cover: 'Covered' }
 
 function ownedBy(position: Position, screenName: string): boolean {
   return position.person.screenName.toLowerCase() === screenName.toLowerCase()
@@ -72,7 +74,7 @@ export function Portfolio({
     const price = quotes[`${position.venue}:${position.symbol}`]?.price
     if (cash) {
       const proceeds = position.venue === 'launch' ? await saleFor(position.symbol, position.qty) : null
-      const dollars = proceeds ?? (price && price > 0 ? position.qty * price : 0)
+      const dollars = proceeds ?? (price && price > 0 ? marketValue(position, price) : 0)
       if (position.venue === 'launch' && !(dollars >= 0.01)) {
         if (!window.confirm(`Close @${position.person.screenName}'s ${position.label}? It's worth less than 1¢, so nothing is sent.`)) return
       } else {
@@ -95,8 +97,9 @@ export function Portfolio({
   async function sellToCash(position: Position) {
     if (pending.current || !onSellToCash) return
     const price = quotes[`${position.venue}:${position.symbol}`]?.price
-    const shown = price && price > 0 ? `about ${formatUsd(position.qty * price)}` : 'the current value'
-    if (!window.confirm(`Sell your ${position.label} for ${shown}? The money goes to your Cash, not to Xitter.`)) return
+    const shown = price && price > 0 ? `about ${formatUsd(marketValue(position, price))}` : 'the current value'
+    const verb = isShort(position) ? `Cover your ${position.label} short` : `Sell your ${position.label}`
+    if (!window.confirm(`${verb} for ${shown}? The money goes to your Cash, not to Xitter.`)) return
     pending.current = true
     setBusy(true)
     try {
@@ -110,12 +113,13 @@ export function Portfolio({
   function renderHolding(position: Position) {
     const price = quotes[`${position.venue}:${position.symbol}`]?.price
     const gain = openPnl(position, price)
-    const pct = position.avgPrice > 0 && price ? ((price - position.avgPrice) / position.avgPrice) * 100 : 0
+    const pct = price ? openReturn(position, price) : 0
     return (
       <article key={position.id} className="holding">
         <div>
           <h3>
             {position.label}
+            {isShort(position) ? <i className="short-tag">Short</i> : null}
             <span>{position.name}</span>
           </h3>
           <p className="who">
@@ -149,7 +153,7 @@ export function Portfolio({
                 title="Sell into your Cash. Nothing is sent to Xitter."
                 onClick={() => void sellToCash(position)}
               >
-                Sell to Cash
+                {isShort(position) ? 'Cover to Cash' : 'Sell to Cash'}
               </button>
             ) : null}
             <button
@@ -233,7 +237,7 @@ export function Portfolio({
             {fills.slice(0, 8).map((fill) => (
               <li key={fill.id}>
                 <span>
-                  {fill.side === 'buy' ? 'Bought' : 'Closed'} {formatQty(fill.qty)} {fill.label} at{' '}
+                  {FILL_VERB[fill.side]} {formatQty(fill.qty)} {fill.label} at{' '}
                   {formatPrice(fill.price, fill.venue)} for @{fill.person.screenName}
                 </span>
                 <span>{formatClock(fill.time)}</span>

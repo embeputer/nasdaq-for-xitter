@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { formatPct, formatPrice, formatQty, formatUsd, pnlClass } from '../lib/format'
-import { marketValue, openPnl } from '../lib/account'
+import { isShort, marketValue, openPnl, openReturn } from '../lib/account'
 import { VENUE_LABEL } from '../data/universe'
 import type { Candle, Instrument, Interval, Position, Quote } from '../types'
 import type { OrderOutcome, OrderRequest, Viewer } from '../lib/api'
@@ -155,14 +155,17 @@ export function Discover({
                                 />
                               ) : null}
                               <span>
-                                <strong>{position.label}</strong>
+                                <strong>
+                                  {position.label}
+                                  {isShort(position) ? <i className="short-tag">Short</i> : null}
+                                </strong>
                                 <em>{position.name}</em>
                               </span>
                             </span>
                             <span className="name-px">
                               <strong>{formatUsd(marketValue(position, mark?.price))}</strong>
                               <em className={pnlClass(gain)}>
-                                {mark && position.avgPrice > 0 ? formatPct(((mark.price - position.avgPrice) / position.avgPrice) * 100) : '—'}
+                                {mark && position.avgPrice > 0 ? formatPct(openReturn(position, mark.price)) : '—'}
                               </em>
                             </span>
                           </button>
@@ -288,21 +291,18 @@ export function Discover({
               label: selected.label,
             }}
             quote={quote}
-            held={
-              positions.find(
-                (position) =>
-                  position.venue === selected.venue &&
-                  position.symbol === selected.symbol &&
-                  sameName(position.person.screenName, viewer.screenName),
-              ) ?? null
-            }
+            long={mineIn(positions, selected, viewer.screenName, false)}
+            short={mineIn(positions, selected, viewer.screenName, true)}
             cashCents={cashCents}
             onOrder={onOrder}
           />
         ) : null}
         {selected && !isHouse ? (
           <section className="panel">
-            <h3 className="panel-title">Position</h3>
+            <h3 className="panel-title">
+              Position
+              {isShort(selected) ? <i className="short-tag">Short</i> : null}
+            </h3>
             <div className="position-card">
               <p>
                 <span>Username</span>
@@ -333,9 +333,7 @@ export function Discover({
               {quote && selected.avgPrice > 0 ? (
                 <p>
                   <span>Return</span>
-                  <strong className={pnlClass(quote.price - selected.avgPrice)}>
-                    {formatPct(((quote.price - selected.avgPrice) / selected.avgPrice) * 100)}
-                  </strong>
+                  <strong className={pnlClass(openPnl(selected, quote.price))}>{formatPct(openReturn(selected, quote.price))}</strong>
                 </p>
               ) : null}
               {selected.openedAt > 1_000_000_000_000 ? (
@@ -391,6 +389,18 @@ function TradePanel({ label, desk, secondary }: { label: string; desk: string | 
         Open @{desk} on Xitter
       </a>
     </section>
+  )
+}
+
+function mineIn(positions: Position[], at: Position, screenName: string, short: boolean): Position | null {
+  return (
+    positions.find(
+      (position) =>
+        position.venue === at.venue &&
+        position.symbol === at.symbol &&
+        isShort(position) === short &&
+        sameName(position.person.screenName, screenName),
+    ) ?? null
   )
 }
 

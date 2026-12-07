@@ -18,7 +18,7 @@ const mine: Position = {
 }
 
 const viewer = { screenName: 'Ember', name: 'Ember', avatarUrl: null, admin: false, moderator: false, compliant: true }
-const onOrder = async () => ({ ok: true as const, side: 'buy' as const, cents: 0, message: '' })
+const onOrder = async () => ({ ok: true as const, side: 'buy' as const, cents: 0, message: '', fill: null })
 
 describe('order panel', () => {
   it('reads dollar amounts as cents', () => {
@@ -35,7 +35,8 @@ describe('order panel', () => {
       createElement(OrderPanel, {
         instrument: { id: 'stock:NVDA', venue: 'stock', symbol: 'NVDA', label: 'NVDA' },
         quote: null,
-        held: null,
+        long: null,
+        short: null,
         cashCents: 125050,
         onOrder,
       }),

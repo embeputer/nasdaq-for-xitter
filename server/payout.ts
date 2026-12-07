@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { samePerson, type Position } from './book.ts'
+import { positionDetail, samePerson, sliceValue, type Position } from './book.ts'
 import { coverClose, deskKey } from './padding.ts'
 import type { PaymentRow } from './store.ts'
 
@@ -47,6 +47,14 @@ export function closeKey(positionId: string, openedAt: number, desk: string, cen
   return `close-${digest}`
 }
 
+/** A whole position's value in cents at a price: a short is worth its collateral plus its gain, never below zero. */
+export function valueCents(position: Position, price: number): number | null {
+  if (!Number.isFinite(position.qty) || !Number.isFinite(price) || position.qty <= 0 || price <= 0) return null
+  const cents = Math.round(sliceValue(position, position.qty, price) * 100)
+  if (!Number.isSafeInteger(cents) || cents < 1) return null
+  return cents
+}
+
 export function payoutMarker(position: Position): string {
   return `payout:${position.id}:${position.openedAt}`
 }
@@ -59,13 +67,13 @@ export function planPayout(input: {
   balances: Record<string, number> | null
   desks: { screenName: string; canSend: boolean; maxCents: number }[]
 }): { ok: true; plan: PayPlan } | CloseError {
-  const cents = payoutCents(input.position.qty, input.price)
+  const cents = valueCents(input.position, input.price)
   if (cents === null) {
     return { ok: false, status: 400, error: 'too_small', message: "This position is worth less than 1¢, so it can't be paid out." }
   }
   const paid: PaymentRow[] = []
   const labels = new Map<string, string>()
-  const detail = `${input.position.venue}:${input.position.symbol}`
+  const detail = positionDetail(input.position)
   for (const row of input.payments) {
     if (row.status !== 'filled' || row.detail !== detail) continue
     if (!samePerson(row.senderScreen, input.position.person.screenName)) continue

@@ -27,7 +27,8 @@ import { WithdrawForm } from './components/WithdrawForm'
 import { Portfolio } from './components/Portfolio'
 import { Blotter } from './components/Blotter'
 import { TickerTape } from './components/TickerTape'
-import type { Candle, Interval, Position, Quote } from './types'
+import { ToastStack, fillToast, useToasts } from './components/Toasts'
+import type { Candle, Interval, Position, Quote, Venue } from './types'
 
 function liveSession(quotes: Record<string, Quote>, selected: Position | null, now: Date): EquitySession {
   // Yahoo has no overnight state and reports the 23/5 night session as closed, so the clock wins there.
@@ -97,7 +98,7 @@ export default function App() {
   const [candles, setCandles] = useState<Candle[]>([])
   const [candleKey, setCandleKey] = useState('')
   const [chartError, setChartError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const { toasts, push: toast, dismiss: dismissToast, clear: clearToast } = useToasts()
   const [launchOpen, setLaunchOpen] = useState(false)
   const [withdrawOpen, setWithdrawOpen] = useState(false)
   const [now, setNow] = useState(() => new Date())
@@ -136,23 +137,25 @@ export default function App() {
               : step === 'book'
                 ? 'The session did not save.'
                 : ''
-      setNotice(detail ? `Xitter sign-in did not finish. ${detail}` : 'Xitter sign-in did not finish.')
+      toast({ tone: 'error', title: 'Sign-in did not finish', body: detail || 'Try logging in with Xitter again.', key: 'login' })
     }
     void fetchSession().then((user) => {
       setViewer(user)
       setSessionLoaded(true)
     })
-  }, [])
+  }, [toast])
 
   useEffect(() => {
     let stop = false
     const load = () => {
       void fetchBook()
         .then((next) => {
-          if (!stop) setBook(next)
+          if (stop) return
+          setBook(next)
+          clearToast('book')
         })
         .catch(() => {
-          if (!stop) setNotice('The book did not load.')
+          if (!stop) toast({ tone: 'error', title: 'The book did not load', body: 'Retrying every few seconds.', key: 'book' })
         })
     }
     load()
@@ -161,7 +164,7 @@ export default function App() {
       stop = true
       window.clearInterval(timer)
     }
-  }, [])
+  }, [toast, clearToast])
 
   const house = noisePosition()
   const selected =
@@ -242,15 +245,18 @@ export default function App() {
       const user = await acceptDisclaimer()
       if (user) setViewer(user)
     } catch (error: unknown) {
-      setNotice(error instanceof Error ? error.message : 'Could not accept the disclaimer.')
+      toast({ tone: 'error', title: 'Could not accept', body: error instanceof Error ? error.message : 'Could not accept the disclaimer.' })
     } finally {
       setAccepting(false)
     }
   }
 
+  const stack = <ToastStack toasts={toasts} onDismiss={dismissToast} />
+
   if (!sessionLoaded) {
     return (
       <div className="app app-sheet">
+        {stack}
         <main className="sheet">
           <p className="value-label">Nasdaq for Xitter</p>
           <h1>Loading</h1>
@@ -262,6 +268,7 @@ export default function App() {
   if (!viewer) {
     return (
       <div className="app app-sheet">
+        {stack}
         <main className="sheet">
           <p className="value-label">Nasdaq for Xitter</p>
           <h1>Log in</h1>
@@ -280,6 +287,7 @@ export default function App() {
   if (!viewer.compliant) {
     return (
       <div className="app app-sheet">
+        {stack}
         <main className="sheet">
           <p className="value-label">Nasdaq for Xitter</p>
           <h1>Disclaimer</h1>
@@ -306,6 +314,11 @@ export default function App() {
   async function trade(orderId: string, request: OrderRequest): Promise<OrderOutcome> {
     const outcome = await placeOrder(orderId, request)
     if (outcome.ok) {
+      const venue: Venue =
+        request.side === 'buy'
+          ? ((request.id.split(':')[0] as Venue | undefined) ?? 'stock')
+          : (book.positions.find((position) => position.id === request.positionId)?.venue ?? 'stock')
+      toast(outcome.fill ? fillToast(outcome.fill, venue) : { tone: 'success', title: 'Order done', body: outcome.message })
       try {
         await refresh()
       } catch {
@@ -318,11 +331,12 @@ export default function App() {
   async function withdrawCash(amount: number) {
     const result = await withdrawFor(amount)
     setWithdrawOpen(false)
-    setNotice(
-      result.short
-        ? `Sent ${formatUsd(result.cents / 100)} to @${result.screenName}. The rest is still in Cash.`
-        : `Sent ${formatUsd(result.cents / 100)} to @${result.screenName}.`,
-    )
+    toast({
+      tone: 'success',
+      title: 'Withdrawal sent',
+      headline: `${formatUsd(result.cents / 100)} → @${result.screenName}`,
+      body: result.short ? 'The desk was short, so the rest is still in Cash.' : 'Equicoins are on their way to your Xitter account.',
+    })
     try {
       await refresh()
     } catch {
@@ -332,6 +346,7 @@ export default function App() {
 
   return (
     <div className={view === 'discover' ? 'app app-board' : 'app app-sheet app-desk'}>
+      {stack}
       <div className="chrome">
         <header className="topbar">
           <p className="mark">
@@ -386,14 +401,6 @@ export default function App() {
           </div>
         </header>
         {!book.durable ? <p className="hint durable">This deploy has no database, so positions will not stick. Set POSTGRES_URL.</p> : null}
-        {notice ? (
-          <p className="hint durable">
-            <span>{notice}</span>
-            <button type="button" className="notice-x" aria-label="Dismiss" onClick={() => setNotice(null)}>
-              ×
-            </button>
-          </p>
-        ) : null}
       </div>
       {viewer && launchOpen ? (
         <LaunchForm
@@ -456,12 +463,17 @@ export default function App() {
             try {
               const result = await closeFor(position.id, cash)
               if (result.cash && result.screenName && typeof result.cents === 'number') {
-                setNotice(`Sent ${formatUsd(result.cents / 100)} to @${result.screenName}.`)
+                toast({
+                  tone: 'success',
+                  title: 'Position closed',
+                  headline: `${position.label} · ${formatUsd(result.cents / 100)} → @${result.screenName}`,
+                  body: 'Paid out in Equicoins on Xitter.',
+                })
               } else {
-                setNotice('Closed without sending Equicoins.')
+                toast({ tone: 'info', title: 'Position closed', headline: position.label, body: 'Closed without sending Equicoins.' })
               }
             } catch (error: unknown) {
-              setNotice(error instanceof Error ? error.message : 'Could not close.')
+              toast({ tone: 'error', title: "Couldn't close", body: error instanceof Error ? error.message : 'Could not close.' })
               return
             }
             try {
@@ -473,7 +485,7 @@ export default function App() {
           onSellToCash={async (position) => {
             // A whole-position sale cannot fill twice: a repeat finds the position already closed.
             const outcome = await trade(newOrderId(), { side: 'sell', positionId: position.id })
-            setNotice(outcome.message)
+            if (!outcome.ok) toast({ tone: 'error', title: "Couldn't sell", body: outcome.message })
           }}
           onOpened={() => {
             void refresh()

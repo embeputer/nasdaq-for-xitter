@@ -136,7 +136,7 @@ export function reservedFor(
   desk: string,
   input: {
     vaults: { desks: Record<string, number> }[]
-    positions: { venue: string; symbol: string; screenName: string }[]
+    positions: { venue: string; symbol: string; screenName: string; short?: boolean }[]
     payments: { status: string; desk: string; detail: string; amountCents: number; screenName: string }[]
   },
 ): number {
@@ -146,7 +146,11 @@ export function reservedFor(
     const pile = vault.desks[key] ?? 0
     if (Number.isSafeInteger(pile) && pile > 0) cents += pile
   }
-  const open = new Set(input.positions.map((position) => `${position.venue}:${position.symbol}:${position.screenName.toLowerCase()}`))
+  const open = new Set(
+    input.positions.map(
+      (position) => `${position.venue}:${position.symbol}${position.short ? ':short' : ''}:${position.screenName.toLowerCase()}`,
+    ),
+  )
   for (const row of input.payments) {
     if (row.status !== 'filled' || deskKey(row.desk) !== key) continue
     if (!open.has(`${row.detail}:${row.screenName.toLowerCase()}`)) continue

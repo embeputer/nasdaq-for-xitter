@@ -194,9 +194,15 @@ export async function searchPeople(query: string): Promise<{ people: Person[]; m
   return { people: body.people ?? [], message: null }
 }
 
-export type OrderRequest = { side: 'buy'; id: string; amount: number } | { side: 'sell'; positionId: string }
+export type OrderRequest =
+  | { side: 'buy'; id: string; amount: number; short?: boolean }
+  | { side: 'sell'; positionId: string; fraction?: number }
 
-export type OrderOutcome = { ok: true; side: 'buy' | 'sell'; cents: number; message: string } | { ok: false; message: string }
+export type OrderFill = { side: Fill['side']; label: string; qty: number; price: number; notional: number; realized: number }
+
+export type OrderOutcome =
+  | { ok: true; side: 'buy' | 'sell'; cents: number; message: string; fill: OrderFill | null }
+  | { ok: false; message: string }
 
 /** Buys with vaulted Cash or sells a whole position back into it. Resending the same orderId never fills twice. */
 export async function placeOrder(orderId: string, order: OrderRequest): Promise<OrderOutcome> {
@@ -210,9 +216,9 @@ export async function placeOrder(orderId: string, order: OrderRequest): Promise<
   } catch {
     return { ok: false, message: "The order didn't reach the desk. Try again." }
   }
-  const body = (await res.json().catch(() => ({}))) as { side?: 'buy' | 'sell'; cents?: number; message?: string }
+  const body = (await res.json().catch(() => ({}))) as { side?: 'buy' | 'sell'; cents?: number; message?: string; fill?: OrderFill | null }
   if (!res.ok) return { ok: false, message: body.message || 'The order did not go through.' }
-  return { ok: true, side: body.side ?? order.side, cents: body.cents ?? 0, message: body.message ?? 'Done.' }
+  return { ok: true, side: body.side ?? order.side, cents: body.cents ?? 0, message: body.message ?? 'Done.', fill: body.fill ?? null }
 }
 
 export function newOrderId(): string {
