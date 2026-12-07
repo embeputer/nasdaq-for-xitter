@@ -22,7 +22,7 @@ export function ChartPane({ candles, quote, seriesId }: { candles: Candle[]; quo
         background: { type: ColorType.Solid, color: '#0b0e13' },
         textColor: '#7b8594',
         fontSize: 11,
-        fontFamily: 'ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace',
+        fontFamily: '"Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace',
       },
       grid: {
         vertLines: { color: '#141922' },
