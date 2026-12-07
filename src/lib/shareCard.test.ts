@@ -41,7 +41,22 @@ describe('share card text', () => {
   it('needs a price for a position and two candles for a chart', () => {
     expect(positionCard(ant, undefined)).toBeNull()
     expect(positionCard(ant, 0)).toBeNull()
-    expect(chartCard('ANT', ant.name, [{ time: 1, open: 1, high: 1, low: 1, close: 1 }])).toBeNull()
+    expect(chartCard('ANT', ant.name, [{ time: 1, open: 1, high: 1, low: 1, close: 1 }], 'stock')).toBeNull()
+  })
+
+  it('reads the last price and the move over the window off the candles', () => {
+    const card = chartCard(
+      'ANT',
+      ant.name,
+      [
+        { time: 1, open: 100, high: 101, low: 99, close: 100.5 },
+        { time: 2, open: 100.5, high: 111, low: 100, close: 110 },
+      ],
+      'stock',
+      '5m',
+    )
+    expect(card).toMatchObject({ title: 'ANT - Anthropic PBC', price: '110.00', interval: '5m' })
+    expect(card?.changePct).toBeCloseTo(10)
   })
 
   it('names the file after the ticker and the card', () => {
@@ -95,7 +110,7 @@ describe('drawCard', () => {
     drawCard(pen, chartCard('ANT', ant.name, [
       { time: 1, open: 1, high: 2, low: 0.5, close: 1.5 },
       { time: 2, open: 1.5, high: 1.8, low: 1, close: 1.2 },
-    ])!)
+    ], 'stock')!)
     expect(calls.filter((call) => call.startsWith('fillText')).length).toBeGreaterThanOrEqual(6)
   })
 })

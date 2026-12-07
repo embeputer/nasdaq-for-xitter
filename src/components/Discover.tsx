@@ -88,7 +88,7 @@ export function Discover({
   function share(initial: ShareKind) {
     if (!selected) return
     const position = isHouse ? null : positionCard(selected, quote?.price)
-    const chart = chartCard(selected.label, selected.name, candles)
+    const chart = chartCard(selected.label, selected.name, candles, selected.venue, interval)
     setSharing({ cards: { ...(position ? { position } : {}), ...(chart ? { chart } : {}) }, initial })
   }
   return (

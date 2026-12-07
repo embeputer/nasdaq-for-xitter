@@ -9,24 +9,24 @@ describe('fillToast', () => {
     expect(toast.tone).toBe('buy')
     expect(toast.title).toBe('Buy filled')
     expect(toast.headline).toContain('NVDA @ 150.00')
-    expect(toast.rows).toEqual([{ label: 'Cost', value: '$75.00' }])
+    expect(toast.symbol).toBe('NVDA')
+    expect(toast.amount).toEqual({ label: 'Cost', value: '$75.00' })
+    expect(toast.rows).toBeUndefined()
   })
 
   it('calls the short side collateral', () => {
     const toast = fillToast({ side: 'short', label: 'NVDA', qty: 1, price: 100, notional: 100, realized: 0 }, 'stock')
     expect(toast.title).toBe('Short opened')
-    expect(toast.rows?.map((row) => row.label)).toEqual(['Collateral'])
+    expect(toast.amount?.label).toBe('Collateral')
   })
 
-  it('shows realized P&L on a close, toned by sign', () => {
+  it('leads a close with realized P&L, toned by sign, and puts the proceeds under it', () => {
     const sold = fillToast({ side: 'sell', label: 'NVDA', qty: 1, price: 90, notional: 90, realized: -10 }, 'stock')
-    expect(sold.rows).toEqual([
-      { label: 'To Cash', value: '$90.00' },
-      { label: 'Realized P&L', value: expect.stringContaining('10.00'), tone: 'down' },
-    ])
+    expect(sold.amount).toEqual({ label: 'Realized', value: expect.stringContaining('10.00'), tone: 'down' })
+    expect(sold.rows).toEqual([{ label: 'To Cash', value: '$90.00' }])
     const covered = fillToast({ side: 'cover', label: 'NVDA', qty: 1, price: 90, notional: 110, realized: 10 }, 'stock')
     expect(covered.title).toBe('Short covered')
-    expect(covered.rows?.[1]?.tone).toBe('up')
+    expect(covered.amount?.tone).toBe('up')
   })
 })
 

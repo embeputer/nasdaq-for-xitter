@@ -1,7 +1,7 @@
 // Share cards: PNG images of a position or a chart, drawn on a canvas so people can post them.
 import { isShort, marketValue, openPnl, openReturn } from './account'
-import { formatPct, formatUsd } from './format'
-import type { Candle, Position } from '../types'
+import { formatPct, formatPrice, formatUsd } from './format'
+import type { Candle, Interval, Position, Venue } from '../types'
 
 export type PositionCard = {
   kind: 'position'
@@ -18,6 +18,11 @@ export type ChartCard = {
   kind: 'chart'
   title: string
   candles: Candle[]
+  /** The last close, formatted for its market. */
+  price: string
+  /** Move from the first candle's open to the last close: what the picture shows. */
+  changePct: number
+  interval: Interval | null
 }
 
 export type ShareCard = PositionCard | ChartCard
@@ -30,6 +35,7 @@ export const CARD_SIZE: Record<ShareCard['kind'], { width: number; height: numbe
 export const SCALE = 2
 
 const SANS = '"Geist Variable", Geist, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif'
+const MONO = '"Geist Mono Variable", "Geist Mono", ui-monospace, Menlo, monospace'
 const BG = '#111111'
 const INK = '#ffffff'
 const GAIN = '#4ef55b'
@@ -49,9 +55,24 @@ export function positionCard(position: Position, price: number | undefined): Pos
   }
 }
 
-export function chartCard(label: string, name: string, candles: Candle[]): ChartCard | null {
+export function chartCard(
+  label: string,
+  name: string,
+  candles: Candle[],
+  venue: Venue,
+  interval: Interval | null = null,
+): ChartCard | null {
   if (candles.length < 2) return null
-  return { kind: 'chart', title: cardTitle(label, name), candles: candles.slice() }
+  const first = candles[0]!.open
+  const last = candles.at(-1)!.close
+  return {
+    kind: 'chart',
+    title: cardTitle(label, name),
+    candles: candles.slice(),
+    price: formatPrice(last, venue),
+    changePct: first > 0 ? ((last - first) / first) * 100 : 0,
+    interval,
+  }
 }
 
 /** "ANT - Anthropic PBC": the ticker, then the company without the share-class tail. */
@@ -133,6 +154,7 @@ type Pen = Pick<
   | 'restore'
   | 'clip'
   | 'roundRect'
+  | 'setLineDash'
 > & { letterSpacing?: string }
 
 export function drawCard(pen: Pen, card: ShareCard): void {
@@ -149,9 +171,24 @@ function drawChart(pen: Pen, card: ChartCard): void {
   pen.textAlign = 'center'
   pen.textBaseline = 'middle'
   pen.font = `400 26px ${SANS}`
-  pen.fillText(fit(pen, card.title, 460), width / 2, 54)
+  pen.fillText(fit(pen, card.title, 460), width / 2, 44)
 
-  const panel = { x: 70, y: 94, width: 400, height: 390 }
+  // Price, move over the window and candle size, centered as one line in three colors.
+  const parts: [string, string][] = [
+    [card.price, INK],
+    [`  ${formatPct(card.changePct)}`, pnlColor(card.changePct)],
+    [card.interval ? `  ·  ${card.interval}` : '', '#6f6f6f'],
+  ]
+  pen.font = `500 15px ${MONO}`
+  pen.textAlign = 'left'
+  let cursor = width / 2 - parts.reduce((sum, [text]) => sum + pen.measureText(text).width, 0) / 2
+  for (const [text, color] of parts) {
+    pen.fillStyle = color
+    pen.fillText(text, cursor, 76)
+    cursor += pen.measureText(text).width
+  }
+
+  const panel = { x: 70, y: 100, width: 400, height: 384 }
   pen.save()
   pen.beginPath()
   pen.roundRect(panel.x, panel.y, panel.width, panel.height, 28)
@@ -174,7 +211,11 @@ function drawChart(pen: Pen, card: ChartCard): void {
   }
   pen.stroke()
 
-  const bars = layoutCandles(card.candles, { x: panel.x + 4, y: panel.y + 44, width: panel.width - 36, height: panel.height - 84 })
+  // Room on the right for the last-price tag, like a live chart's axis.
+  pen.font = `600 11px ${MONO}`
+  const tagWidth = Math.ceil(pen.measureText(card.price).width) + 14
+  const tagX = panel.x + panel.width - 10 - tagWidth
+  const bars = layoutCandles(card.candles, { x: panel.x + 4, y: panel.y + 44, width: tagX - 14 - (panel.x + 4), height: panel.height - 84 })
   for (const up of [false, true]) {
     const color = up ? '#ececec' : '#7f7f7f'
     pen.strokeStyle = color
@@ -191,6 +232,29 @@ function drawChart(pen: Pen, card: ChartCard): void {
       if (bar.up !== up) continue
       pen.fillRect(bar.x - bar.width / 2, bar.top, bar.width, bar.bottom - bar.top)
     }
+  }
+
+  const lastBar = bars.at(-1)
+  if (lastBar) {
+    const lastY = lastBar.up ? lastBar.top : lastBar.bottom
+    pen.strokeStyle = 'rgb(255 255 255 / 0.4)'
+    pen.lineWidth = 0.75
+    pen.setLineDash([2, 3])
+    pen.beginPath()
+    pen.moveTo(panel.x, Math.round(lastY) + 0.5)
+    pen.lineTo(tagX, Math.round(lastY) + 0.5)
+    pen.stroke()
+    pen.setLineDash([])
+    const tagY = Math.min(Math.max(lastY - 10, panel.y + 12), panel.y + panel.height - 32)
+    pen.beginPath()
+    pen.roundRect(tagX, tagY, tagWidth, 20, 5)
+    pen.fillStyle = INK
+    pen.fill()
+    pen.fillStyle = '#000000'
+    pen.textAlign = 'center'
+    pen.textBaseline = 'middle'
+    pen.font = `600 11px ${MONO}`
+    pen.fillText(card.price, tagX + tagWidth / 2, tagY + 10.5)
   }
   pen.restore()
 
@@ -249,7 +313,7 @@ function fit(pen: Pen, text: string, max: number): string {
 export async function renderCard(card: ShareCard): Promise<Blob> {
   const { width, height } = CARD_SIZE[card.kind]
   if (typeof document !== 'undefined' && document.fonts) {
-    await Promise.all([document.fonts.load(`400 26px ${SANS}`), document.fonts.load(`700 128px ${SANS}`)]).catch(() => undefined)
+    await Promise.all([document.fonts.load(`400 26px ${SANS}`), document.fonts.load(`700 128px ${SANS}`), document.fonts.load(`500 15px ${MONO}`)]).catch(() => undefined)
   }
   const canvas = document.createElement('canvas')
   canvas.width = width * SCALE
