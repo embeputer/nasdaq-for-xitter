@@ -1,6 +1,7 @@
-export type EquitySession = 'pre' | 'open' | 'post' | 'closed'
+export type EquitySession = 'night' | 'pre' | 'open' | 'post' | 'closed'
 
 export const SESSION_LABEL: Record<EquitySession, string> = {
+  night: 'Overnight',
   pre: 'Pre-market',
   open: 'Market open',
   post: 'Post-market',
@@ -17,6 +18,7 @@ export function shownSession(
 }
 
 const PRE = 4 * 60
+const NIGHT = 21 * 60
 const OPEN = 9 * 60 + 30
 const CLOSE = 16 * 60
 const POST_END = 20 * 60
@@ -157,12 +159,39 @@ function nyWall(now: Date): { ymd: string; weekday: number; minutes: number } {
   }
 }
 
-/** US equity session in New York. Pre 4:00, open 9:30, post until 20:00. Early days close at 13:00 and post until 17:00. */
+function nextDay(day: string): string {
+  const [year, month, date] = day.split('-').map(Number)
+  return stamp(year, month, date + 1)
+}
+
+function previousDay(day: string): string {
+  const [year, month, date] = day.split('-').map(Number)
+  return stamp(year, month, date - 1)
+}
+
+function weekdayOf(day: string): number {
+  const [year, month, date] = day.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, date)).getUTCDay()
+}
+
+function tradingDay(day: string): boolean {
+  const weekday = weekdayOf(day)
+  if (weekday === 0 || weekday === 6) return false
+  return !holidays(Number(day.slice(0, 4))).has(day)
+}
+
+/**
+ * US equity session in New York, on the 23/5 schedule Nasdaq and NYSE Arca began on 2026-12-06.
+ * Overnight 21:00 the evening before until 4:00, pre 4:00, open 9:30, post until 20:00, then a pause until 21:00.
+ * The week runs from Sunday 21:00 to Friday 20:00. Early days close at 13:00 and post until 17:00.
+ * A holiday closes from 20:00 the evening before until 21:00 on the holiday itself.
+ */
 export function equitySession(now: Date): EquitySession {
   const wall = nyWall(now)
-  if (wall.weekday === 0 || wall.weekday === 6) return 'closed'
+  if (wall.minutes >= NIGHT) return tradingDay(nextDay(wall.ymd)) ? 'night' : 'closed'
+  if (!tradingDay(wall.ymd)) return 'closed'
+  if (wall.minutes < PRE) return 'night'
   const year = Number(wall.ymd.slice(0, 4))
-  if (holidays(year).has(wall.ymd)) return 'closed'
   const early = earlyCloses(year).has(wall.ymd)
   const close = early ? EARLY_CLOSE : CLOSE
   const postEnd = early ? EARLY_POST_END : POST_END
@@ -174,9 +203,10 @@ export function equitySession(now: Date): EquitySession {
 
 export type SessionWhen = { id: EquitySession; label: string; at: Date }
 
-const PHASES: EquitySession[] = ['pre', 'open', 'post', 'closed']
+const PHASES: EquitySession[] = ['night', 'pre', 'open', 'post', 'closed']
 
 function phaseMinute(id: EquitySession, early: boolean): number {
+  if (id === 'night') return NIGHT
   if (id === 'pre') return PRE
   if (id === 'open') return OPEN
   if (id === 'post') return early ? EARLY_CLOSE : CLOSE
@@ -207,18 +237,13 @@ function nyInstant(day: string, minutes: number): Date {
   return new Date(utc.getTime() - (asUtc - utc.getTime()))
 }
 
-function tradingDay(day: string): boolean {
-  const wall = nyWall(nyInstant(day, 12 * 60))
-  if (wall.weekday === 0 || wall.weekday === 6) return false
-  return !holidays(Number(day.slice(0, 4))).has(day)
-}
-
 function walkDay(day: string, dir: 1 | -1): string {
-  const noon = nyInstant(day, 12 * 60)
-  return nyWall(new Date(noon.getTime() + dir * 20 * 60 * 60 * 1000)).ymd
+  return dir === 1 ? nextDay(day) : previousDay(day)
 }
 
+/** When a phase of the trading date `day` starts. The overnight session opens the evening before. */
 function onDay(id: EquitySession, day: string): Date {
+  if (id === 'night') return nyInstant(previousDay(day), NIGHT)
   const early = earlyCloses(Number(day.slice(0, 4))).has(day)
   return nyInstant(day, phaseMinute(id, early))
 }
@@ -247,7 +272,8 @@ function currentStart(id: EquitySession, now: Date): Date {
     }
     return now
   }
-  const day = nyWall(now).ymd
+  const wall = nyWall(now)
+  const day = id === 'night' && wall.minutes >= NIGHT ? nextDay(wall.ymd) : wall.ymd
   return tradingDay(day) ? onDay(id, day) : nextStart(id, now)
 }
 
