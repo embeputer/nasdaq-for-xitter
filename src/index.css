@@ -431,6 +431,7 @@ button:focus-visible {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.session-night { background: #2f4c9e; color: #eef2ff; }
 .session-pre { background: #ff8c3a; color: #1a0d04; }
 .session-open { background: #1faf4a; color: #031408; }
 .session-post { background: #7a45b0; color: #f8f3ff; }

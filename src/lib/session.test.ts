@@ -28,8 +28,8 @@ describe('equity session', () => {
     expect(ny(2026, 7, 6, 9, 30).toISOString()).toBe('2026-07-06T13:30:00.000Z')
   })
 
-  it('splits a normal weekday into pre, open, post, and closed', () => {
-    expect(equitySession(ny(2026, 11, 24, 3, 59))).toBe('closed')
+  it('splits a normal weekday into overnight, pre, open, post, and closed', () => {
+    expect(equitySession(ny(2026, 11, 24, 3, 59))).toBe('night')
     expect(equitySession(ny(2026, 11, 24, 4, 0))).toBe('pre')
     expect(equitySession(ny(2026, 11, 24, 9, 29))).toBe('pre')
     expect(equitySession(ny(2026, 11, 24, 9, 30))).toBe('open')
@@ -37,11 +37,40 @@ describe('equity session', () => {
     expect(equitySession(ny(2026, 11, 24, 16, 0))).toBe('post')
     expect(equitySession(ny(2026, 11, 24, 19, 59))).toBe('post')
     expect(equitySession(ny(2026, 11, 24, 20, 0))).toBe('closed')
+    expect(equitySession(ny(2026, 11, 24, 20, 59))).toBe('closed')
+    expect(equitySession(ny(2026, 11, 24, 21, 0))).toBe('night')
+    expect(equitySession(ny(2026, 11, 24, 23, 59))).toBe('night')
+    expect(equitySession(ny(2026, 11, 25, 0, 0))).toBe('night')
+  })
+
+  it('runs 23/5 from Sunday 21:00 to Friday 20:00', () => {
+    expect(equitySession(ny(2026, 12, 6, 20, 59))).toBe('closed')
+    expect(equitySession(ny(2026, 12, 6, 21, 0))).toBe('night')
+    expect(equitySession(ny(2026, 12, 7, 2, 0))).toBe('night')
+    expect(equitySession(ny(2026, 12, 7, 4, 0))).toBe('pre')
+    expect(equitySession(ny(2026, 12, 11, 19, 59))).toBe('post')
+    expect(equitySession(ny(2026, 12, 11, 21, 0))).toBe('closed')
+    expect(equitySession(ny(2026, 12, 12, 2, 0))).toBe('closed')
+  })
+
+  it('skips the overnight session that would open into a holiday', () => {
+    // Christmas Day is a Friday in 2026: Christmas Eve closes early and nothing trades that night.
+    expect(equitySession(ny(2026, 12, 24, 21, 0))).toBe('closed')
+    expect(equitySession(ny(2026, 12, 25, 2, 0))).toBe('closed')
+    // MLK Day 2027 is Monday, January 18: closed Sunday night, back at 21:00 on the holiday.
+    expect(equitySession(ny(2027, 1, 17, 21, 0))).toBe('closed')
+    expect(equitySession(ny(2027, 1, 18, 3, 0))).toBe('closed')
+    expect(equitySession(ny(2027, 1, 18, 20, 59))).toBe('closed')
+    expect(equitySession(ny(2027, 1, 18, 21, 0))).toBe('night')
+    expect(equitySession(ny(2027, 1, 19, 3, 59))).toBe('night')
+    // Good Friday 2027 is March 26: no session Thursday night.
+    expect(equitySession(ny(2027, 3, 25, 21, 0))).toBe('closed')
   })
 
   it('stays closed over the weekend', () => {
     expect(equitySession(ny(2026, 11, 28, 12, 0))).toBe('closed')
     expect(equitySession(ny(2026, 11, 22, 20, 0))).toBe('closed')
+    expect(equitySession(ny(2026, 11, 22, 21, 0))).toBe('night')
     expect(equitySession(ny(2026, 11, 23, 4, 0))).toBe('pre')
   })
 
@@ -110,13 +139,14 @@ describe('equity session', () => {
     const premarket = ny(2026, 11, 24, 8, 45)
     const rows = sessionSchedule(premarket)
     expect(rows.map((row) => [row.id, row.at.toISOString()])).toEqual([
+      ['night', '2026-11-25T02:00:00.000Z'],
       ['pre', '2026-11-24T09:00:00.000Z'],
       ['open', '2026-11-24T14:30:00.000Z'],
       ['post', '2026-11-24T21:00:00.000Z'],
       ['closed', '2026-11-25T01:00:00.000Z'],
     ])
-    expect(formatCountdown(premarket, rows[0]!.at, true)).toBe('now')
-    expect(formatCountdown(premarket, rows[1]!.at, false)).toBe('in 45m')
+    expect(formatCountdown(premarket, rows[1]!.at, true)).toBe('now')
+    expect(formatCountdown(premarket, rows[2]!.at, false)).toBe('in 45m')
     const open = sessionSchedule(ny(2026, 11, 24, 10, 0))
     expect(open.find((row) => row.id === 'pre')?.at.toISOString()).toBe('2026-11-25T09:00:00.000Z')
     const early = sessionSchedule(ny(2026, 11, 27, 12, 0))
@@ -125,6 +155,21 @@ describe('equity session', () => {
     const weekend = sessionSchedule(ny(2026, 11, 28, 12, 0))
     expect(weekend.find((row) => row.id === 'open')?.at.toISOString()).toBe('2026-11-30T14:30:00.000Z')
     expect(weekend.find((row) => row.id === 'closed')?.at.toISOString()).toBe('2026-11-27T22:00:00.000Z')
+    expect(weekend.find((row) => row.id === 'night')?.at.toISOString()).toBe('2026-11-30T02:00:00.000Z')
+    const overnight = sessionSchedule(ny(2026, 12, 7, 23, 0))
+    expect(overnight.map((row) => [row.id, row.at.toISOString()])).toEqual([
+      ['night', '2026-12-08T02:00:00.000Z'],
+      ['pre', '2026-12-08T09:00:00.000Z'],
+      ['open', '2026-12-08T14:30:00.000Z'],
+      ['post', '2026-12-08T21:00:00.000Z'],
+      ['closed', '2026-12-09T01:00:00.000Z'],
+    ])
+    expect(formatCountdown(ny(2026, 12, 7, 23, 0), overnight[0]!.at, true)).toBe('now')
+    const afterMidnight = sessionSchedule(ny(2026, 12, 8, 1, 0))
+    expect(afterMidnight.find((row) => row.id === 'night')?.at.toISOString()).toBe('2026-12-08T02:00:00.000Z')
+    const pause = sessionSchedule(ny(2026, 12, 7, 20, 30))
+    expect(pause.find((row) => row.id === 'closed')?.at.toISOString()).toBe('2026-12-08T01:00:00.000Z')
+    expect(pause.find((row) => row.id === 'night')?.at.toISOString()).toBe('2026-12-08T02:00:00.000Z')
   })
 
   it('keeps a user stock open when the stock market is closed', () => {

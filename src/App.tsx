@@ -13,6 +13,9 @@ import { Portfolio } from './components/Portfolio'
 import type { Candle, Position, Quote } from './types'
 
 function liveSession(quotes: Record<string, Quote>, selected: Position | null, now: Date): EquitySession {
+  // Yahoo has no overnight state and reports the 23/5 night session as closed, so the clock wins there.
+  const clock = equitySession(now)
+  if (clock === 'night') return clock
   const selectedQuote = selected ? quotes[`${selected.venue}:${selected.symbol}`] : undefined
   const fromSelected = selectedQuote?.venue === 'stock' ? sessionFromMarketState(selectedQuote.marketState) : null
   if (fromSelected) return fromSelected
@@ -21,7 +24,7 @@ function liveSession(quotes: Record<string, Quote>, selected: Position | null, n
     const parsed = sessionFromMarketState(quote.marketState)
     if (parsed) return parsed
   }
-  return equitySession(now)
+  return clock
 }
 
 function pollQuotes(ids: string[], ms: number, setQuotes: (update: (current: Record<string, Quote>) => Record<string, Quote>) => void) {
