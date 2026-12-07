@@ -308,9 +308,6 @@ export default function App() {
       <div className="chrome">
         <header className="topbar">
           <p className="mark">
-            <span className="mark-glyph" aria-hidden="true">
-              NQ
-            </span>
             <span className="mark-text">Nasdaq for Xitter</span>
           </p>
           <nav>

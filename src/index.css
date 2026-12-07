@@ -15,11 +15,11 @@
   --down: #f0475c;
   --up-bg: rgb(31 207 143 / 0.12);
   --down-bg: rgb(240 71 92 / 0.12);
-  --accent: #8f7cff;
-  --accent-ink: #0c0920;
-  --accent-bg: rgb(143 124 255 / 0.14);
-  --button: #8f7cff;
-  --button-ink: #0c0920;
+  --accent: #f2f4f7;
+  --accent-ink: #0b0e13;
+  --accent-bg: rgb(255 255 255 / 0.08);
+  --button: #f2f4f7;
+  --button-ink: #0b0e13;
   --fill: #161b24;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Roboto Mono", Menlo, Consolas, monospace;
   --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -97,19 +97,6 @@ code { font-family: var(--mono); }
   font-weight: 800;
   letter-spacing: -0.02em;
   white-space: nowrap;
-}
-.mark-glyph {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-  background: linear-gradient(135deg, var(--accent), #4fd1c5);
-  color: var(--accent-ink);
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: -0.04em;
 }
 
 .topbar nav { display: flex; align-self: stretch; gap: 2px; }
@@ -209,7 +196,7 @@ code { font-family: var(--mono); }
 .launch-open:hover { border-color: #3a4558; background: #1b212c; }
 .launch-open:disabled { opacity: 0.5; }
 .launch-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
-.launch-primary:hover { background: #a495ff; border-color: #a495ff; }
+.launch-primary:hover { background: #d5dae1; border-color: #d5dae1; }
 .account-btn {
   height: 28px;
   padding: 0 10px !important;
@@ -282,7 +269,7 @@ code { font-family: var(--mono); }
 .session-open { background: var(--up-bg); color: var(--up); }
 .session-post { background: rgb(176 115 255 / 0.18); color: #c9a2ff; }
 .session-closed { background: rgb(139 147 154 / 0.16); color: #a3acb5; }
-.session-all { background: var(--accent-bg); color: #b9adff; }
+.session-all { background: var(--accent-bg); color: var(--ink); }
 
 /* Notices under the top bar */
 .durable {
@@ -825,7 +812,7 @@ code { font-family: var(--mono); }
   font-weight: 700;
   text-decoration: none;
 }
-.trade-link:hover { background: #a495ff; }
+.trade-link:hover { background: #d5dae1; }
 
 /* ---------- Forms, inputs, buttons ---------- */
 
@@ -914,7 +901,7 @@ button:focus-visible, a:focus-visible {
   height: 38px;
   font-size: 13px;
 }
-.invest:hover:not(:disabled), .held .close:hover, .holding-end .close:hover { background: #a495ff; }
+.invest:hover:not(:disabled), .held .close:hover, .holding-end .close:hover { background: #d5dae1; }
 .invest:disabled { opacity: 0.45; cursor: not-allowed; }
 .notice { margin: 10px 0 0; font-size: 12px; color: #ffcf9e; }
 
@@ -1112,7 +1099,7 @@ button:focus-visible, a:focus-visible {
 .bar { display: flex; height: 6px; background: var(--fill); overflow: hidden; border-radius: 999px; }
 .bar span { display: block; height: 100%; }
 .bar .cash, .mix i.cash { background: var(--ink); }
-.bar .stock, .mix i.stock { background: var(--accent); }
+.bar .stock, .mix i.stock { background: #8b98a5; }
 .bar .crypto, .mix i.crypto { background: #4fd1c5; }
 .bar .perpetual, .mix i.perpetual { background: #ffb067; }
 .bar .launch, .mix i.launch { background: var(--up); }
@@ -1231,10 +1218,6 @@ button:focus-visible, a:focus-visible {
   .stage { grid-column: 2; grid-row: 1 / span 2; }
   .info { grid-column: 1; grid-row: 2; max-height: 46vh; border-top: 1px solid var(--line); }
   .snap p:nth-of-type(2) { display: none; }
-}
-
-@media (max-width: 1100px) {
-  .mark-text { display: none; }
 }
 
 @media (max-width: 980px) {
