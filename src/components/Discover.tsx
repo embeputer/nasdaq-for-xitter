@@ -8,6 +8,8 @@ import { ChartPane } from './ChartPane'
 import { AssetMark } from './AssetMark'
 import { LogoMark } from './LogoMark'
 import { OrderPanel } from './OrderPanel'
+import { ShareDialog, type ShareKind } from './ShareDialog'
+import { chartCard, positionCard, type ShareCard } from '../lib/shareCard'
 
 const INTERVALS: Interval[] = ['1m', '5m', '15m', '1h', '1d']
 
@@ -72,6 +74,7 @@ export function Discover({
     : null
   const quote = instrument ? (quotes[instrument.id] ?? null) : null
   const [openNames, setOpenNames] = useState<Record<string, boolean>>({})
+  const [sharing, setSharing] = useState<{ cards: Partial<Record<ShareKind, ShareCard>>; initial: ShareKind } | null>(null)
   const groups = positionGroups(positions)
   const isHouse = Boolean(house && selected && selected.id === house.id)
   const allDay = selected ? selected.venue === 'crypto' || selected.venue === 'perpetual' : false
@@ -79,6 +82,15 @@ export function Discover({
   const low = candles.length ? Math.min(...candles.map((candle) => candle.low)) : null
   const last = candles.at(-1)
   const houseQuote = house ? quotes[`${house.venue}:${house.symbol}`] : undefined
+  const canShareChart = Boolean(selected && candles.length > 1)
+  const canSharePosition = Boolean(selected && !isHouse && quote && quote.price > 0)
+  // The dialog keeps a snapshot, so the image doesn't redraw under the person as prices tick.
+  function share(initial: ShareKind) {
+    if (!selected) return
+    const position = isHouse ? null : positionCard(selected, quote?.price)
+    const chart = chartCard(selected.label, selected.name, candles)
+    setSharing({ cards: { ...(position ? { position } : {}), ...(chart ? { chart } : {}) }, initial })
+  }
   return (
     <div className="terminal">
       <aside className="book">
@@ -268,6 +280,10 @@ export function Discover({
                   <strong className={pnlClass(last.close - last.open)}>{formatPrice(last.close, selected.venue)}</strong>
                 </p>
               ) : null}
+              <button type="button" className="share-btn" disabled={!canShareChart} onClick={() => share('chart')}>
+                <ShareIcon />
+                Share chart
+              </button>
             </div>
             <div className="chart-wrap">
               <ChartPane candles={candles} quote={quote} seriesId={`${selected.venue}:${selected.symbol}:${interval}`} />
@@ -302,6 +318,10 @@ export function Discover({
             <h3 className="panel-title">
               Position
               {isShort(selected) ? <i className="short-tag">Short</i> : null}
+              <button type="button" className="share-btn" disabled={!canSharePosition} onClick={() => share('position')}>
+                <ShareIcon />
+                Share
+              </button>
             </h3>
             <div className="position-card">
               <p>
@@ -349,7 +369,16 @@ export function Discover({
           <TradePanel label={selected.label} desk={desks.find(Boolean) ?? null} secondary={Boolean(viewer && onOrder)} />
         ) : null}
       </aside>
+      {sharing ? <ShareDialog cards={sharing.cards} initial={sharing.initial} onClose={() => setSharing(null)} /> : null}
     </div>
+  )
+}
+
+export function ShareIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+      <path d="M8 1.5v8.5M4.75 4.75 8 1.5l3.25 3.25M3 8.5v5h10v-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   )
 }
 

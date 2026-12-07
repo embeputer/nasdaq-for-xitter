@@ -6,6 +6,9 @@ import { ModerationPanel } from './ModerationPanel'
 import { formatClock, formatPct, formatPrice, formatQty, formatUsd, pnlClass } from '../lib/format'
 import { isShort, marketValue, openPnl, openReturn } from '../lib/account'
 import { saleFor, type Viewer } from '../lib/api'
+import { positionCard, type PositionCard } from '../lib/shareCard'
+import { ShareIcon } from './Discover'
+import { ShareDialog } from './ShareDialog'
 import type { Fill, Position, Quote } from '../types'
 
 const FILL_VERB: Record<Fill['side'], string> = { buy: 'Bought', sell: 'Closed', short: 'Shorted', cover: 'Covered' }
@@ -40,6 +43,7 @@ export function Portfolio({
 }) {
   const pending = useRef(false)
   const [busy, setBusy] = useState(false)
+  const [sharing, setSharing] = useState<PositionCard | null>(null)
 
   if (!viewer) {
     return (
@@ -145,6 +149,17 @@ export function Portfolio({
             {formatUsd(gain, true)} {formatPct(pct)}
           </em>
           <div className="close-row">
+            {positionCard(position, price) ? (
+              <button
+                type="button"
+                className="close share-close"
+                title="Make an image of this position to post."
+                aria-label={`Share ${position.label} position`}
+                onClick={() => setSharing(positionCard(position, price))}
+              >
+                <ShareIcon />
+              </button>
+            ) : null}
             {onSellToCash && ownedBy(position, account.screenName) ? (
               <button
                 type="button"
@@ -246,6 +261,7 @@ export function Portfolio({
           </ul>
         </section>
       ) : null}
+      {sharing ? <ShareDialog cards={{ position: sharing }} initial="position" onClose={() => setSharing(null)} /> : null}
     </main>
   )
 }
