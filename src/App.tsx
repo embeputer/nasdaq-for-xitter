@@ -137,7 +137,7 @@ export default function App() {
               : step === 'book'
                 ? 'The session did not save.'
                 : ''
-      toast({ tone: 'error', title: 'Sign-in did not finish', body: detail || 'Try logging in with Xitter again.', key: 'login' })
+      toast({ tone: 'error', title: 'Sign-in did not finish', detail: detail || 'Try logging in with Xitter again.', key: 'login' })
     }
     void fetchSession().then((user) => {
       setViewer(user)
@@ -155,7 +155,7 @@ export default function App() {
           clearToast('book')
         })
         .catch(() => {
-          if (!stop) toast({ tone: 'error', title: 'The book did not load', body: 'Retrying every few seconds.', key: 'book' })
+          if (!stop) toast({ tone: 'error', title: 'The book did not load', detail: 'Retrying.', key: 'book' })
         })
     }
     load()
@@ -245,7 +245,7 @@ export default function App() {
       const user = await acceptDisclaimer()
       if (user) setViewer(user)
     } catch (error: unknown) {
-      toast({ tone: 'error', title: 'Could not accept', body: error instanceof Error ? error.message : 'Could not accept the disclaimer.' })
+      toast({ tone: 'error', title: 'Could not accept', detail: error instanceof Error ? error.message : 'Could not accept the disclaimer.' })
     } finally {
       setAccepting(false)
     }
@@ -318,7 +318,7 @@ export default function App() {
         request.side === 'buy'
           ? ((request.id.split(':')[0] as Venue | undefined) ?? 'stock')
           : (book.positions.find((position) => position.id === request.positionId)?.venue ?? 'stock')
-      toast(outcome.fill ? fillToast(outcome.fill, venue) : { tone: 'success', title: 'Order done', body: outcome.message })
+      toast(outcome.fill ? fillToast(outcome.fill, venue) : { tone: 'success', title: 'Order filled', detail: outcome.message })
       try {
         await refresh()
       } catch {
@@ -333,9 +333,9 @@ export default function App() {
     setWithdrawOpen(false)
     toast({
       tone: 'success',
-      title: 'Withdrawal sent',
-      headline: `${formatUsd(result.cents / 100)} → @${result.screenName}`,
-      body: result.short ? 'The desk was short, so the rest is still in Cash.' : 'Equicoins are on their way to your Xitter account.',
+      title: `Sent to @${result.screenName}`,
+      amount: formatUsd(result.cents / 100),
+      detail: result.short ? 'The desk was short. The rest stays in Cash.' : 'Equicoins are on the way.',
     })
     try {
       await refresh()
@@ -465,15 +465,15 @@ export default function App() {
               if (result.cash && result.screenName && typeof result.cents === 'number') {
                 toast({
                   tone: 'success',
-                  title: 'Position closed',
-                  headline: `${position.label} · ${formatUsd(result.cents / 100)} → @${result.screenName}`,
-                  body: 'Paid out in Equicoins on Xitter.',
+                  title: `Closed ${position.label}`,
+                  amount: formatUsd(result.cents / 100),
+                  detail: `Sent to @${result.screenName} in Equicoins.`,
                 })
               } else {
-                toast({ tone: 'info', title: 'Position closed', headline: position.label, body: 'Closed without sending Equicoins.' })
+                toast({ tone: 'info', title: `Closed ${position.label}`, detail: 'No Equicoins sent.' })
               }
             } catch (error: unknown) {
-              toast({ tone: 'error', title: "Couldn't close", body: error instanceof Error ? error.message : 'Could not close.' })
+              toast({ tone: 'error', title: "Couldn't close", detail: error instanceof Error ? error.message : 'Could not close.' })
               return
             }
             try {
@@ -485,7 +485,7 @@ export default function App() {
           onSellToCash={async (position) => {
             // A whole-position sale cannot fill twice: a repeat finds the position already closed.
             const outcome = await trade(newOrderId(), { side: 'sell', positionId: position.id })
-            if (!outcome.ok) toast({ tone: 'error', title: "Couldn't sell", body: outcome.message })
+            if (!outcome.ok) toast({ tone: 'error', title: "Couldn't sell", detail: outcome.message })
           }}
           onOpened={() => {
             void refresh()

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
-import { CARD_SIZE, SCALE, cardFileName, renderCard, type ShareCard } from '../lib/shareCard'
+import { CARD_SIZE, cardFileName, renderCard, type ShareCard } from '../lib/shareCard'
 
 export type ShareKind = ShareCard['kind']
 
@@ -28,8 +28,6 @@ export function ShareDialog({
   const file = ready ? new File([ready.blob], fileName, { type: 'image/png' }) : null
   const canShare = Boolean(file && typeof navigator !== 'undefined' && navigator.canShare?.({ files: [file] }))
   const canCopy = typeof window !== 'undefined' && 'ClipboardItem' in window && Boolean(navigator.clipboard?.write)
-  const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
-  const ticker = card?.title.split(' - ')[0] ?? ''
 
   const copy = useCallback(async () => {
     if (!ready) return
@@ -48,7 +46,7 @@ export function ShareDialog({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()
-      // ⌘C / Ctrl+C copies the image unless the person is copying selected text.
+      // Cmd/Ctrl+C copies the image unless the person is copying selected text.
       const selected = window.getSelection()?.toString()
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'c' && !selected && canCopy) {
         event.preventDefault()
@@ -98,104 +96,62 @@ export function ShareDialog({
         onMouseDown={(event) => event.stopPropagation()}
       >
         <header className="share-head">
-          <div className="share-heading">
-            <h2 id="share-title">Share {ticker}</h2>
-            <p>
-              {size.width * SCALE} × {size.height * SCALE} · PNG
-            </p>
+          <h2 id="share-title">Share</h2>
+          <div className="share-kinds" role="tablist" aria-label="Card">
+            {kinds.map((item) => (
+              <button
+                key={item}
+                type="button"
+                role="tab"
+                aria-selected={item === kind}
+                onClick={() => {
+                  setKind(item)
+                  setCopied(null)
+                }}
+              >
+                {KIND_LABEL[item]}
+              </button>
+            ))}
           </div>
-          {kinds.length > 1 ? (
-            <div className="share-kinds" role="tablist" aria-label="Card">
-              {kinds.map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  role="tab"
-                  aria-selected={item === kind}
-                  onClick={() => {
-                    setKind(item)
-                    setCopied(null)
-                  }}
-                >
-                  {item === 'position' ? <PositionGlyph /> : <ChartGlyph />}
-                  {KIND_LABEL[item]}
-                </button>
-              ))}
-            </div>
-          ) : null}
           <button type="button" className="share-x" aria-label="Close" onClick={onClose}>
-            <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
-              <path d="M2.5 2.5l7 7m0-7l-7 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
+            ×
           </button>
         </header>
         <div className="share-stage">
-          <div className="share-frame" style={{ aspectRatio: `${size.width} / ${size.height}`, '--ratio': size.width / size.height } as CSSProperties}>
+          <div
+            className="share-frame"
+            style={{ aspectRatio: `${size.width} / ${size.height}`, '--ratio': size.width / size.height } as CSSProperties}
+          >
             {ready ? (
-              <img key={ready.url} src={ready.url} alt={card ? `${KIND_LABEL[kind]} card: ${card.title}` : ''} />
+              <img src={ready.url} alt={card ? `${KIND_LABEL[kind]} card: ${card.title}` : ''} />
             ) : failed ? (
               <p className="share-failed">{failed}</p>
-            ) : (
-              <span className="share-skeleton" aria-label="Drawing the card" />
-            )}
+            ) : null}
           </div>
         </div>
         <div className="share-actions">
-          {canCopy ? (
-            <button
-              type="button"
-              className={`share-primary${copied === 'ok' ? ' done' : ''}`}
-              disabled={!ready}
-              onClick={() => void copy()}
-            >
-              {copied === 'ok' ? <CheckGlyph /> : <CopyGlyph />}
-              {copied === 'ok' ? 'Copied' : copied === 'failed' ? "Couldn't copy" : 'Copy image'}
+          <p className="share-note">{copied === 'failed' ? "Couldn't copy here. Download it instead." : 'Paste it into a post on Xitter.'}</p>
+          {canShare ? (
+            <button type="button" className="share-secondary" onClick={() => void share()}>
+              Share…
             </button>
           ) : null}
           {ready ? (
             <a className={canCopy ? 'share-secondary' : 'share-primary'} href={ready.url} download={fileName}>
-              <DownloadGlyph />
               Download
             </a>
           ) : (
             <span className="share-secondary" aria-disabled="true">
-              <DownloadGlyph />
               Download
             </span>
           )}
-          {canShare ? (
-            <button type="button" className="share-secondary" onClick={() => void share()}>
-              <ShareGlyph />
-              Share…
+          {canCopy ? (
+            <button type="button" className="share-primary" disabled={!ready} onClick={() => void copy()}>
+              {copied === 'ok' ? 'Copied' : 'Copy image'}
             </button>
           ) : null}
         </div>
-        <p className="share-hint">
-          {canCopy ? (
-            <>
-              <kbd>{mac ? '⌘' : 'Ctrl'}</kbd>
-              <kbd>C</kbd> copies it. Paste it into a post on Xitter.
-            </>
-          ) : (
-            'Download it, then attach it to a post on Xitter.'
-          )}
-        </p>
       </div>
     </div>
   )
 }
-
-function Glyph({ d }: { d: string }) {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d={d} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
-
-const CopyGlyph = () => <Glyph d="M5.5 5.5V3.25c0-.41.34-.75.75-.75h6.5c.41 0 .75.34.75.75v6.5c0 .41-.34.75-.75.75H10.5M3.25 5.5h6.5c.41 0 .75.34.75.75v6.5c0 .41-.34.75-.75.75h-6.5a.75.75 0 0 1-.75-.75v-6.5c0-.41.34-.75.75-.75z" />
-const CheckGlyph = () => <Glyph d="M3.5 8.5l3 3 6-7" />
-const DownloadGlyph = () => <Glyph d="M8 2.5v8M4.75 7.5 8 10.75l3.25-3.25M3 13.5h10" />
-const ShareGlyph = () => <Glyph d="M8 1.5v8.5M4.75 4.75 8 1.5l3.25 3.25M3 8.5v5h10v-5" />
-const PositionGlyph = () => <Glyph d="M2.5 13.5h11M4.5 11V8M8 11V4.5M11.5 11V6.5" />
-const ChartGlyph = () => <Glyph d="M2.5 11.5l3.5-4 3 2.5 4.5-6" />

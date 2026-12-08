@@ -4,46 +4,41 @@ import { describe, expect, it } from 'vitest'
 import { ToastStack, fillToast } from './Toasts.tsx'
 
 describe('fillToast', () => {
-  it('describes a buy by size, price and cost', () => {
+  it('reads a buy as verb, size and cost', () => {
     const toast = fillToast({ side: 'buy', label: 'NVDA', qty: 0.5, price: 150, notional: 75, realized: 0 }, 'stock')
-    expect(toast.tone).toBe('buy')
-    expect(toast.title).toBe('Buy filled')
-    expect(toast.headline).toContain('NVDA @ 150.00')
-    expect(toast.symbol).toBe('NVDA')
-    expect(toast.amount).toEqual({ label: 'Cost', value: '$75.00' })
-    expect(toast.rows).toBeUndefined()
+    expect(toast).toMatchObject({ tone: 'buy', lead: 'Bought', title: '0.5 NVDA', detail: 'at 150.00', amount: '$75.00' })
+    expect(toast.amountTone).toBeUndefined()
   })
 
-  it('calls the short side collateral', () => {
+  it('reads a short the same way, with the collateral as the amount', () => {
     const toast = fillToast({ side: 'short', label: 'NVDA', qty: 1, price: 100, notional: 100, realized: 0 }, 'stock')
-    expect(toast.title).toBe('Short opened')
-    expect(toast.amount?.label).toBe('Collateral')
+    expect(toast).toMatchObject({ lead: 'Shorted', title: '1 NVDA', amount: '$100.00' })
   })
 
-  it('leads a close with realized P&L, toned by sign, and puts the proceeds under it', () => {
+  it('leads a close with realized P&L, toned by sign, and puts the proceeds in the detail', () => {
     const sold = fillToast({ side: 'sell', label: 'NVDA', qty: 1, price: 90, notional: 90, realized: -10 }, 'stock')
-    expect(sold.amount).toEqual({ label: 'Realized', value: expect.stringContaining('10.00'), tone: 'down' })
-    expect(sold.rows).toEqual([{ label: 'To Cash', value: '$90.00' }])
+    expect(sold).toMatchObject({ lead: 'Sold', detail: 'at 90.00 · $90.00 to Cash', amountTone: 'down' })
+    expect(sold.amount).toContain('10.00')
     const covered = fillToast({ side: 'cover', label: 'NVDA', qty: 1, price: 90, notional: 110, realized: 10 }, 'stock')
-    expect(covered.title).toBe('Short covered')
-    expect(covered.amount?.tone).toBe('up')
+    expect(covered).toMatchObject({ lead: 'Covered', amount: '+$10.00', amountTone: 'up' })
   })
 })
 
 describe('ToastStack', () => {
-  it('announces errors as alerts and the rest politely', () => {
+  it('announces errors as alerts and the rest politely, with the verb colored by side', () => {
     const html = renderToStaticMarkup(
       createElement(ToastStack, {
         toasts: [
-          { id: 'a', tone: 'error', title: 'Could not sell', body: 'No price.', at: 0 },
-          { id: 'b', tone: 'buy', title: 'Buy filled', headline: '1 NVDA @ 100.00', at: 0 },
+          { id: 'a', tone: 'error', title: "Couldn't sell", detail: 'No price.', at: 0 },
+          { id: 'b', tone: 'buy', lead: 'Bought', title: '1 NVDA', amount: '$100.00', detail: 'at 100.00', at: 0 },
         ],
         onDismiss: () => {},
       }),
     )
     expect(html).toContain('aria-live="polite"')
     expect(html).toContain('class="toast toast-error" role="alert"')
-    expect(html).toContain('class="toast toast-buy" role="status"')
-    expect(html).toContain('1 NVDA @ 100.00')
+    expect(html).toContain('class="toast" role="status"')
+    expect(html).toContain('<b class="up">Bought </b>')
+    expect(html).toContain('$100.00')
   })
 })

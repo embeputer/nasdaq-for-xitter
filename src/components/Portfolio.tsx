@@ -7,7 +7,6 @@ import { formatClock, formatPct, formatPrice, formatQty, formatUsd, pnlClass } f
 import { isShort, marketValue, openPnl, openReturn } from '../lib/account'
 import { saleFor, type Viewer } from '../lib/api'
 import { positionCard, type PositionCard } from '../lib/shareCard'
-import { ShareIcon } from './Discover'
 import { ShareDialog } from './ShareDialog'
 import type { Fill, Position, Quote } from '../types'
 
@@ -157,7 +156,7 @@ export function Portfolio({
                 aria-label={`Share ${position.label} position`}
                 onClick={() => setSharing(positionCard(position, price))}
               >
-                <ShareIcon />
+                Share
               </button>
             ) : null}
             {onSellToCash && ownedBy(position, account.screenName) ? (

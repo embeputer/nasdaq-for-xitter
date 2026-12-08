@@ -281,8 +281,7 @@ export function Discover({
                 </p>
               ) : null}
               <button type="button" className="share-btn" disabled={!canShareChart} onClick={() => share('chart')}>
-                <ShareIcon />
-                Share chart
+                Share
               </button>
             </div>
             <div className="chart-wrap">
@@ -319,7 +318,6 @@ export function Discover({
               Position
               {isShort(selected) ? <i className="short-tag">Short</i> : null}
               <button type="button" className="share-btn" disabled={!canSharePosition} onClick={() => share('position')}>
-                <ShareIcon />
                 Share
               </button>
             </h3>
@@ -371,14 +369,6 @@ export function Discover({
       </aside>
       {sharing ? <ShareDialog cards={sharing.cards} initial={sharing.initial} onClose={() => setSharing(null)} /> : null}
     </div>
-  )
-}
-
-export function ShareIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-      <path d="M8 1.5v8.5M4.75 4.75 8 1.5l3.25 3.25M3 8.5v5h10v-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   )
 }
 
