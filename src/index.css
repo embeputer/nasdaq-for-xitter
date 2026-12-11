@@ -849,3 +849,114 @@ button:focus-visible {
   .holding { grid-template-columns: 1fr; }
   .holding-end { justify-items: start; text-align: left; }
 }
+
+/* Share cards: a Share button opens a dialog with a PNG of the position or the chart. */
+.share-btn {
+  flex: none;
+  align-self: center;
+  height: 34px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+}
+.share-btn:hover:not(:disabled) { background: var(--hover); }
+.share-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.share-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+.share-link:hover { color: var(--ink); text-decoration: underline; }
+.share-scrim { display: grid; place-items: center; padding: 16px; z-index: 40; background: rgba(91, 112, 131, 0.4); }
+.share-dialog {
+  display: grid;
+  width: min(640px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  border-radius: 16px;
+  background: #000;
+  box-shadow: 0 0 15px rgba(255, 255, 255, 0.2), 0 0 3px 1px rgba(255, 255, 255, 0.15);
+}
+.share-head { display: flex; align-items: stretch; height: 53px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); }
+.share-head h2 { align-self: center; margin: 0 20px 0 0; font-size: 20px; font-weight: 800; }
+.share-kinds { display: flex; gap: 20px; margin-right: auto; }
+.share-kinds button {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+}
+.share-kinds button:hover { color: var(--ink); }
+.share-kinds button[aria-selected="true"] { color: var(--ink); font-weight: 700; }
+.share-kinds button[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--ink);
+}
+.share-x {
+  align-self: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink);
+  font-size: 22px;
+  line-height: 1;
+}
+.share-x:hover { background: rgba(231, 233, 234, 0.1); }
+.share-stage { display: grid; place-items: center; padding: 20px; }
+.share-frame {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-height: min(52dvh, 420px);
+  max-width: calc(min(52dvh, 420px) * var(--ratio, 1.34));
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #111;
+}
+.share-frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.share-failed { margin: 0; padding: 24px; color: var(--dim); font-size: 14px; text-align: center; }
+.share-actions { display: flex; align-items: center; gap: 12px; padding: 12px 16px 16px; }
+.share-note { margin: 0 auto 0 0; color: var(--dim); font-size: 13px; }
+.share-primary, .share-secondary {
+  display: inline-grid;
+  place-items: center;
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.share-primary { border: 0; background: var(--button); color: var(--button-ink); }
+.share-primary:hover:not(:disabled) { background: #d7dbdc; text-decoration: none; }
+.share-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.share-secondary { border: 1px solid var(--line); background: transparent; color: var(--ink); }
+.share-secondary:hover { background: var(--hover); text-decoration: none; }
+.share-secondary[aria-disabled="true"] { opacity: 0.5; }
+@media (max-width: 640px) {
+  .share-stage { padding: 12px; }
+  .share-note { display: none; }
+}

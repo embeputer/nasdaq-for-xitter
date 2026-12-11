@@ -6,6 +6,8 @@ import { ModerationPanel } from './ModerationPanel'
 import { formatClock, formatPct, formatPrice, formatQty, formatUsd, pnlClass } from '../lib/format'
 import { marketValue, openPnl } from '../lib/account'
 import { saleFor, type Viewer } from '../lib/api'
+import { positionCard, type PositionCard } from '../lib/shareCard'
+import { ShareDialog } from './ShareDialog'
 import type { Fill, Position, Quote } from '../types'
 
 function ownedBy(position: Position, screenName: string): boolean {
@@ -35,6 +37,7 @@ export function Portfolio({
 }) {
   const pending = useRef(false)
   const [busy, setBusy] = useState(false)
+  const [sharing, setSharing] = useState<PositionCard | null>(null)
 
   if (!viewer) {
     return (
@@ -93,6 +96,7 @@ export function Portfolio({
     const price = quotes[`${position.venue}:${position.symbol}`]?.price
     const gain = openPnl(position, price)
     const pct = position.avgPrice > 0 && price ? ((price - position.avgPrice) / position.avgPrice) * 100 : 0
+    const card = positionCard(position, price)
     return (
       <article key={position.id} className="holding">
         <div>
@@ -122,6 +126,11 @@ export function Portfolio({
           <em className={pnlClass(gain)}>
             {formatUsd(gain, true)} {formatPct(pct)}
           </em>
+          {card ? (
+            <button type="button" className="share-link" aria-label={`Share ${position.label} position`} onClick={() => setSharing(card)}>
+              Share
+            </button>
+          ) : null}
           <div className="close-row">
             <button type="button" className="close" disabled={busy} onClick={() => void close(position, true)}>
               Close
@@ -207,6 +216,7 @@ export function Portfolio({
           </ul>
         </section>
       ) : null}
+      {sharing ? <ShareDialog cards={{ position: sharing }} initial="position" onClose={() => setSharing(null)} /> : null}
     </main>
   )
 }

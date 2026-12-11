@@ -6,6 +6,8 @@ import type { Viewer } from '../lib/api'
 import { ChartPane } from './ChartPane'
 import { AssetMark } from './AssetMark'
 import { LogoMark } from './LogoMark'
+import { ShareDialog, type ShareKind } from './ShareDialog'
+import { chartCard, positionCard, type ShareCard } from '../lib/shareCard'
 
 export function positionGroups(positions: Position[]): { screenName: string; positions: Position[] }[] {
   const rows = new Map<string, Position[]>()
@@ -58,7 +60,18 @@ export function Discover({
     : null
   const quote = instrument ? (quotes[instrument.id] ?? null) : null
   const [openNames, setOpenNames] = useState<Record<string, boolean>>({})
+  const [sharing, setSharing] = useState<Partial<Record<ShareKind, ShareCard>> | null>(null)
   const groups = positionGroups(positions)
+  const isHouse = Boolean(house && selected && selected.id === house.id)
+  // The dialog keeps a snapshot, so the image doesn't redraw under the person as prices tick.
+  const shareCards = (): Partial<Record<ShareKind, ShareCard>> | null => {
+    if (!selected) return null
+    const position = isHouse ? null : positionCard(selected, quote?.price)
+    const chart = chartCard(selected.label, selected.name, candles, selected.venue)
+    if (!position && !chart) return null
+    return { ...(position ? { position } : {}), ...(chart ? { chart } : {}) }
+  }
+  const canShare = Boolean(selected && ((!isHouse && quote && quote.price > 0) || candles.length > 1))
   return (
     <div className="terminal">
       <aside className="book">
@@ -195,6 +208,9 @@ export function Discover({
                   <em>Waiting for a price</em>
                 )}
               </div>
+              <button type="button" className="share-btn" disabled={!canShare} onClick={() => setSharing(shareCards())}>
+                Share
+              </button>
             </header>
             {house && selected.id === house.id ? null : (
             <div className="position-card">
@@ -228,6 +244,7 @@ export function Discover({
           <p className="hint pad">Pick a position to open its chart.</p>
         )}
       </section>
+      {sharing ? <ShareDialog cards={sharing} initial={sharing.position ? 'position' : 'chart'} onClose={() => setSharing(null)} /> : null}
     </div>
   )
 }
